@@ -19,6 +19,7 @@ import json
 import zipfile
 import argparse
 import pandas as pd
+import pyarrow.parquet as pq
 from pathlib import Path
 from datetime import date
 from . import files
@@ -89,15 +90,19 @@ def summary(name):
     for body, info in made.get("bodies", {}).items():
         sources = ", ".join(sorted(set(info.get("layers", {}).get("sources", {}).values())))
         print(f"  {info['name']:<6} {info['cells']:>8,} cells of {info['cell_km']} km, from {sources or 'no data'}")
-    earth = folder / "earth.parquet"
-    for application in made.get("steps", {}).get("scoring", {}) if earth.exists() else []:
-        labels = pd.read_parquet(earth, columns=[f"scoring_{application}_label"]).iloc[:, 0]
-        counts = ", ".join(f"{label} {count:,}" for label, count in labels[labels != ""].value_counts().items())
-        print(f"  {application:<10} {(labels != '').sum():>8,} site cells ({counts or 'none'})")
+    name_of = lambda body: BODIES[body].name if body in BODIES else body
+    columns = {body: pq.read_schema(folder / f"{body}.parquet").names for body in made.get("bodies", {})}
+    for application in made.get("steps", {}).get("scoring", {}):
+        for body, names in columns.items():
+            if (label := f"scoring_{application}_label") not in names:
+                continue
+            labels = pd.read_parquet(folder / f"{body}.parquet", columns=[label]).iloc[:, 0]
+            counts = ", ".join(f"{text} {count:,}" for text, count in labels[labels != ""].value_counts().items())
+            print(f"  {application:<10} {name_of(body):<6} {(labels != '').sum():>8,} site cells ({counts or 'none'})")
     matches = folder / "site_matches.parquet"
     if matches.exists() and len(table := pd.read_parquet(matches)):
         for row in table[table["rank"] == 1].itertuples():
-            print(f"    {BODIES[row.body].name if row.body in BODIES else row.body:<5} {row.site:<36} best Earth match {row.earth_lat:7.2f}, {row.earth_lon:8.2f}  similarity {row.similarity:.3f} ({row.comparison})")
+            print(f"    {name_of(row.site_body):<5} {row.site:<36} best {name_of(row.match_body)} match {row.match_lat:7.2f}, {row.match_lon:8.2f}  similarity {row.similarity:.3f} ({row.comparison})")
 
 
 def main():

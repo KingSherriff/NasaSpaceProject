@@ -2,8 +2,8 @@
 
     layers    each body's table from the downloads (analog.layers). Made from the data alone, so shared by every settings set
     filters   which cells pass each filter (analog.filters)
-    compare   how alike cells on Earth and other bodies are (analog.compare)
-    scoring   how well each Earth cell suits each application (analog.scoring); uses the compare results of the same set
+    compare   how alike the cells of different bodies are, every body with every other, both ways (analog.compare)
+    scoring   how well cells of each searched body suit each application as an analog of another body (analog.scoring); uses the compare results of the same set
     results   the engine's output: per body, one table of every cell with its measurements and every step's results, plus the site matches, with a record of everything that made them (data/processed/<set>/results/). analog.engine.share packs it into one file to send
 
 Filters are applied afresh wherever a step needs them, so they always follow the settings.
@@ -95,42 +95,53 @@ def run_filters(body_id, settings):
 
 
 def run_compare(comparison, settings):
-    """Run one comparison and report likeness and each reference site's best Earth match."""
-    tables = {body: files.layer_table(body) for body in ["earth", *comparison.bodies]}
-    rules = filters.load(filter_lines(settings), "earth")
-    earth_cells = filters.passed(filters.apply(tables["earth"], rules)[0], rules, groups=comparison.earth_filters)
+    """Run one comparison and report, for each body, how alike its cells are to each other body's, and each reference site's best match on each other body."""
+    tables = {body: files.layer_table(body) for body in comparison.bodies}
+    taking_part = {}
+    for body, groups in comparison.filters.items():
+        rules = filters.load(filter_lines(settings), body)
+        taking_part[body] = filters.passed(filters.apply(tables[body], rules)[0], rules, groups=groups)
     references = {body: sites.used_for(files.SITES, body, "reference") for body in comparison.bodies}
-    results, center, spread = compare.run(comparison, tables, earth_cells, references)
+    results, center, spread = compare.run(comparison, tables, taking_part, references)
     scale = {feature.feature: {"center": round(float(c), 6), "spread": round(float(s), 6)} for feature, c, s in zip(comparison.features, center, spread)}
     files.write(files.results(settings, "compare") / comparison.id, results, {"settings": settings, "comparison": comparison, "scale": scale})
 
-    taking_part = results["earth"][f"{comparison.bodies[0]}_like"].notna().sum()
-    print(f"{comparison.name}: {len(comparison.features)} features, {taking_part:,} Earth cells taking part (pass {', '.join(comparison.earth_filters)} and have every feature)")
+    print(f"{comparison.name}: {len(comparison.features)} features; {', '.join(BODIES[body].name for body in comparison.bodies)}, each compared with the others")
+    took_part = {}
     for body in comparison.bodies:
-        like = results["earth"][f"{body}_like"].dropna()
-        print(f"  {BODIES[body].name:<5} Earth cells' likeness: median {like.median():.3f}, best {like.max():.3f} | {results[body].earth_like.notna().sum():,} {BODIES[body].name} cells matched")
-    for (body, site), matches in results["sites"].groupby(["body", "site"], sort=False):
-        best = matches.iloc[0]
-        print(f"    {BODIES[body].name:<5} {site:<36} best Earth match {best.earth_lat:7.2f}, {best.earth_lon:8.2f}  similarity {best.similarity:.3f}")
-    matched = {body: set(results[body].index[results[body].earth_like.notna()]) for body in comparison.bodies}
-    if skipped := [f"{name} ({body})" for body, table in references.items() for name, cell in zip(table.name, table.cell_id) if cell not in matched[body]]:
+        others = [other for other in comparison.bodies if other != body]
+        took_part[body] = results[body][f"{others[0]}_like"].notna()
+        rule = f" and pass {', '.join(comparison.filters[body])}" if body in comparison.filters else ""
+        likeness = " | ".join(f"{BODIES[other].name} median {results[body][f'{other}_like'].median():.3f}, best {results[body][f'{other}_like'].max():.3f}" for other in others)
+        print(f"  {BODIES[body].name:<5} {took_part[body].sum():>7,} cells taking part (have every feature{rule}); likeness to {likeness}")
+    for (body, site), matches in results["sites"].groupby(["site_body", "site"], sort=False):
+        best = " | ".join(f"{BODIES[row.match_body].name} {row.match_lat:7.2f}, {row.match_lon:8.2f} similarity {row.similarity:.3f}" for row in matches[matches["rank"] == 1].itertuples())
+        print(f"    {BODIES[body].name:<5} {site:<36} best match: {best}")
+    if skipped := [f"{name} ({body})" for body, table in references.items() for name, cell in zip(table.name, table.cell_id) if not took_part[body].get(cell, False)]:
         print(f"  no data at: {', '.join(skipped)}")
 
 
 def run_scoring(chosen, settings):
-    """Score applications on Earth's cells and check each application's known sites, which should get a label."""
-    table, rules, compared = files.layer_table("earth"), filters.load(filter_lines(settings), "earth"), files.compare_results(settings)
-    filter_results = filters.apply(table, rules)[0]
+    """Score applications on the cells of the bodies each one searches, and check each application's known sites, which should get a label."""
+    compared, tables, rules = files.compare_results(settings), {}, {}
     for application in chosen:
-        results, missing = scoring.run(application, table, filter_results, rules, compared)
+        results = {}
+        print(application.name)
+        for body in application.search:
+            if not scoring.targets(application, body):
+                print(f"  {BODIES[body].name:<5} not scored: no profile of another body")
+                continue
+            if body not in tables:
+                tables[body], rules[body] = files.layer_table(body), filters.load(filter_lines(settings), body)
+            own = {comparison: by_body[body] for comparison, by_body in compared.items() if body in by_body}
+            results[body], missing = scoring.run(application, body, tables[body], filters.apply(tables[body], rules[body])[0], rules[body], own)
+            labels = results[body].label
+            counts = ", ".join(f"{label} {count:,}" for label, count in labels[labels != ""].value_counts().items())
+            print(f"  {BODIES[body].name:<5} {(labels != '').sum():>7,} site cells ({counts or 'none'})" + (f"; no data for {', '.join(missing)}" if missing else ""))
+            for site in sites.used_for(files.SITES, body, application.id).itertuples():
+                label, quality = labels.at[site.cell_id], results[body].at[site.cell_id, "quality"]
+                print(f"    {site.name:<34} {label + f'  quality {quality:.2f}' if label else 'no label'}")
         files.write(files.results(settings, "scoring") / application.id, results, {"settings": settings, "application": application})
-        counts = ", ".join(f"{label} {count:,}" for label, count in results.label[results.label != ""].value_counts().items())
-        print(f"{application.name}: {(results.label != '').sum():,} site cells ({counts or 'none'})")
-        if missing:
-            print(f"  no data for {', '.join(missing)}")
-        for site in sites.used_for(files.SITES, "earth", application.id).itertuples():
-            label, quality = results.at[site.cell_id, "label"], results.at[site.cell_id, "quality"]
-            print(f"    {site.name:<34} {label + f'  quality {quality:.2f}' if label else 'no label'}")
 
 
 def run_results(settings):
@@ -150,11 +161,11 @@ def run_results(settings):
             if (folder / f"{body.id}.parquet").exists():
                 parts.append(pd.read_parquet(folder / f"{body.id}.parquet").add_prefix(f"compare_{comparison}_"))
                 steps["compare"][comparison] = files.record(folder)
-        for application in scored if body.id == "earth" else []:
-            path = files.results(settings, "scoring") / application
-            if path.with_suffix(".parquet").exists():
-                parts.append(pd.read_parquet(path.with_suffix(".parquet")).add_prefix(f"scoring_{application}_"))
-                steps["scoring"][application] = files.record(path)
+        for application in scored:
+            folder = files.results(settings, "scoring") / application
+            if (folder / f"{body.id}.parquet").exists():
+                parts.append(pd.read_parquet(folder / f"{body.id}.parquet").add_prefix(f"scoring_{application}_"))
+                steps["scoring"][application] = files.record(folder)
         tables[body.id] = pd.concat(parts, axis=1)
         bodies[body.id] = {"name": body.name, "cells": len(tables[body.id]), "grid_rows": body.grid.nrows, "cell_km": round(float(body.cell_km), 2), "layers": files.record(files.PROCESSED / "layers" / body.id)}
     missing = [f"compare {name}" for name in compared if name not in steps["compare"]] + [f"scoring {name}" for name in scored if name not in steps["scoring"]]

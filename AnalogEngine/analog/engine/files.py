@@ -88,5 +88,5 @@ def layer_table(body_id):
 
 
 def compare_results(settings):
-    """Each comparison's Earth results of a settings set, by comparison id."""
-    return {path.parent.name: pd.read_parquet(path) for path in sorted(results(settings, "compare").glob("*/earth.parquet"))}
+    """Each comparison's results of a settings set, per body: {comparison id: {body id: table}}."""
+    return {folder.name: {path.stem: pd.read_parquet(path) for path in sorted(folder.glob("*.parquet")) if path.stem != "sites"} for folder in sorted(results(settings, "compare").glob("*")) if folder.is_dir()}

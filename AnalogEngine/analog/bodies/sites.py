@@ -5,7 +5,7 @@ Columns:
     name     unique within its body
     lat      degrees north
     lon      degrees east; 0 to 360 is fine
-    uses     what the site is for, separated by ";": screening (checks the filters), an application id such as cave (checks that application), reference (a place on another body to find matches for on Earth)
+    uses     what the site is for, separated by ";": screening (checks the filters), an application id such as cave (checks that application), reference (a place to find matches for on the other bodies)
     shown    yes or no; hidden sites are left out unless asked for
     source   where the position comes from
     note     anything else

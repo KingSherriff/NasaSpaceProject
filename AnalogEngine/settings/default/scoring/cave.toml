@@ -1,8 +1,9 @@
 # Cave exploration: lava tubes, which form in basaltic lava. Every value is a starting point from notebooks/Scoring.py.
 
 name = "Cave exploration"
-margin = 0.03                               # Moon and Mars scores closer than this: label both
-reference_filters = ["land"]                # percentiles rank among the Earth cells passing these filters
+search = ["earth", "moon", "mars"]          # bodies whose cells are scored, each against the profiles of the other bodies
+margin = 0.03                               # the two best scores closer than this: label both
+reference_filters = ["land"]                # percentiles rank among the scored body's cells passing these of its filters (a body without them: all its cells)
 
 gate_filters = ["land", "forest", "urban"]  # water is left out: a lake or the sea nearby does not matter underground
 gate = [

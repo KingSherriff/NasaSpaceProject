@@ -1,8 +1,8 @@
-"""Comparisons between Earth and other bodies: how alike their cells are. One TOML file per comparison in a settings set (settings/<set>/compare/terrain.toml, ...), every value in it a starting point to adjust; the engine hands each file's contents over.
+"""Comparisons between bodies: how alike their cells are. One TOML file per comparison in a settings set (settings/<set>/compare/terrain.toml, ...), every value in it a starting point to adjust; the engine hands each file's contents over.
 
-A comparison puts the cells of Earth and of each other body into one space of features: each feature is transformed (log for features that span orders of magnitude), scaled so that every body counts equally whatever its number of cells, and weighted. The distance between two cells in that space says how alike they are, and similarity = exp(-distance) is 1 for identical cells.
+A comparison puts the cells of its bodies into one space of features: each feature is transformed (log for features that span orders of magnitude), scaled so that every body counts equally whatever its number of cells, and weighted. The distance between two cells in that space says how alike they are, and similarity = exp(-distance) is 1 for identical cells. Every body is compared with every other, in both directions.
 
-Results: for each Earth cell taking part, its likeness to each body (similarity at the mean distance of its nearest cells there) and its closest cell there; for each cell of the other bodies, its closest Earth cell; and for each reference site of the other bodies (analog.bodies.sites), its best Earth matches, kept apart from each other, with each feature's value at the site and at the match and their difference in the comparison's scaled units (dz, + when the match is higher).
+Results, per body, for each cell taking part and each other body: its likeness to that body (similarity at the mean distance of its nearest cells there) and its closest cell there. And for each reference site (analog.bodies.sites), its best matches on each other body, kept apart from each other, with each feature's value at the site and at the match and their difference in the comparison's scaled units (dz, + when the match is higher).
 """
 import numpy as np
 import pandas as pd
@@ -23,8 +23,8 @@ class Feature:
 class Comparison:
     id: str
     name: str
-    bodies: list            # body ids compared with Earth
-    earth_filters: list     # filter groups an Earth cell has to pass to take part
+    bodies: list            # body ids, each compared with every other
+    filters: dict           # body id: filter groups (analog.filters) a cell of that body has to pass to take part
     neighbours: int
     matches: int
     match_separation_km: float
@@ -38,21 +38,26 @@ def load(id, settings):
         column(feature.feature)
         if feature.transform not in ("log", "none") or feature.weight <= 0:
             raise ValueError(f"{id}.toml, {feature.feature}: transform has to be log or none and weight above 0")
-    if unknown := [body for body in settings["bodies"] if body not in BODIES]:
+    bodies, filters = list(dict.fromkeys(settings["bodies"])), settings.get("filters", {})
+    if unknown := [body for body in [*bodies, *filters] if body not in BODIES]:
         raise ValueError(f"{id}.toml: unknown body {', '.join(unknown)}")
-    return Comparison(id=id, name=settings["name"], bodies=settings["bodies"], earth_filters=settings["earth_filters"], neighbours=int(settings["neighbours"]), matches=int(settings["matches"]), match_separation_km=float(settings["match_separation_km"]), features=features)
+    if len(bodies) < 2:
+        raise ValueError(f"{id}.toml: bodies needs at least two different bodies")
+    return Comparison(id=id, name=settings["name"], bodies=bodies, filters=filters, neighbours=int(settings["neighbours"]), matches=int(settings["matches"]), match_separation_km=float(settings["match_separation_km"]), features=features)
 
 
-def feature_space(comparison, tables, earth_cells):
-    """Every taking-part cell of every body as a point in the comparison's feature space: {body id: DataFrame indexed by cell_id}. Also the scale used (center and spread per feature, after the transform)."""
+def feature_space(comparison, tables, taking_part):
+    """Every taking-part cell of every body as a point in the comparison's feature space: {body id: DataFrame indexed by cell_id}. A cell takes part when it has every feature and, for a body in taking_part, is marked there. Also the scale used (center and spread per feature, after the transform)."""
     raw = {}
     for body, table in tables.items():
         columns = {feature.feature: values(table, feature.feature) for feature in comparison.features}
         if missing := [name for name, column_values in columns.items() if column_values is None]:
             raise ValueError(f"the {body} table has no {', '.join(missing)}: build its layers with a source for them")
         points = pd.DataFrame(columns).dropna()
-        if body == "earth":
-            points = points[earth_cells.reindex(points.index, fill_value=False)]
+        if body in taking_part:
+            points = points[taking_part[body].reindex(points.index, fill_value=False)]
+        if points.empty:
+            raise ValueError(f"no {body} cells take part: none has every feature and passes {', '.join(comparison.filters.get(body, [])) or 'its filters'}")
         for feature in comparison.features:
             if feature.transform == "log":
                 points[feature.feature] = np.log1p(points[feature.feature])
@@ -65,11 +70,11 @@ def feature_space(comparison, tables, earth_cells):
     return {body: (points - center) / spread * weights for body, points in raw.items()}, center, spread
 
 
-def best_matches(target, earth, comparison):
-    """Earth cells closest to one point of the feature space (a site's cell), best first, each at least match_separation_km from those before it."""
-    distance = np.linalg.norm(earth.to_numpy() - target.to_numpy(), axis=1)
-    lat, lon = BODIES["earth"].grid.centers(earth.index.to_numpy())
-    lat, lon, radius = np.radians(lat), np.radians(lon), BODIES["earth"].shape.mean_km
+def best_matches(target, cells, body, comparison):
+    """Cells of a body closest to one point of the feature space (a site's cell), best first, each at least match_separation_km from those before it on that body."""
+    distance = np.linalg.norm(cells.to_numpy() - target.to_numpy(), axis=1)
+    lat, lon = BODIES[body].grid.centers(cells.index.to_numpy())
+    lat, lon, radius = np.radians(lat), np.radians(lon), BODIES[body].shape.mean_km
     picked = []
     for i in np.argsort(distance):
         apart = [2 * radius * np.arcsin(np.sqrt(np.sin((lat[j] - lat[i]) / 2) ** 2 + np.cos(lat[i]) * np.cos(lat[j]) * np.sin((lon[j] - lon[i]) / 2) ** 2)) for j in picked]
@@ -77,38 +82,32 @@ def best_matches(target, earth, comparison):
             picked.append(i)
             if len(picked) == comparison.matches:
                 break
-    return pd.DataFrame({"rank": np.arange(1, len(picked) + 1), "earth_cell_id": earth.index[picked], "earth_lat": np.degrees(lat[picked]), "earth_lon": np.degrees(lon[picked]), "distance": distance[picked], "similarity": np.exp(-distance[picked])})
+    return pd.DataFrame({"match_body": body, "rank": np.arange(1, len(picked) + 1), "match_cell_id": cells.index[picked], "match_lat": np.degrees(lat[picked]), "match_lon": np.degrees(lon[picked]), "distance": distance[picked], "similarity": np.exp(-distance[picked])})
 
 
-def run(comparison, tables, earth_cells, sites):
-    """Compare Earth with each body. tables maps body ids (Earth included) to layer tables, earth_cells marks the Earth cells taking part, sites maps body ids to their reference sites. Returns {"earth": table, <body>: table, "sites": table} and the scale."""
-    space, center, spread = feature_space(comparison, tables, earth_cells)
-    earth = space["earth"]
-    earth_results = pd.DataFrame(index=tables["earth"].index)
-    results, site_rows = {}, []
+def run(comparison, tables, taking_part, sites):
+    """Compare every body with every other, both ways. tables maps the comparison's body ids to layer tables, taking_part marks the cells taking part (True or False per cell) for bodies with filters, sites maps body ids to their reference sites. Returns {<body>: table, "sites": table} and the scale."""
+    space, center, spread = feature_space(comparison, tables, taking_part)
+    results, site_rows = {body: pd.DataFrame(index=tables[body].index) for body in comparison.bodies}, []
     for body in comparison.bodies:
-        distance, nearest = cKDTree(space[body].to_numpy()).query(earth.to_numpy(), k=comparison.neighbours)
-        earth_results.loc[earth.index, f"{body}_distance"] = distance.mean(axis=1)
-        earth_results.loc[earth.index, f"{body}_like"] = np.exp(-distance.mean(axis=1))
-        earth_results.loc[earth.index, f"{body}_match"] = space[body].index[nearest[:, 0]]
-
-        distance, nearest = cKDTree(earth.to_numpy()).query(space[body].to_numpy())
-        body_results = pd.DataFrame(index=tables[body].index)
-        body_results.loc[space[body].index, "earth_match"] = earth.index[nearest]
-        body_results.loc[space[body].index, "earth_distance"] = distance
-        body_results.loc[space[body].index, "earth_like"] = np.exp(-distance)
-        results[body] = body_results
+        cells, others = space[body], [other for other in comparison.bodies if other != body]
+        for other in others:
+            distance, nearest = cKDTree(space[other].to_numpy()).query(cells.to_numpy(), k=comparison.neighbours)
+            distance, nearest = distance.reshape(len(cells), -1), nearest.reshape(len(cells), -1)
+            results[body].loc[cells.index, f"{other}_distance"] = distance.mean(axis=1)
+            results[body].loc[cells.index, f"{other}_like"] = np.exp(-distance.mean(axis=1))
+            results[body].loc[cells.index, f"{other}_match"] = space[other].index[nearest[:, 0]]
+            results[body].loc[cells.index, f"{other}_match_similarity"] = np.exp(-distance[:, 0])
 
         for site in sites.get(body, pd.DataFrame()).itertuples():
-            if site.cell_id in space[body].index:
-                matches = best_matches(space[body].loc[site.cell_id], earth, comparison)
-                matches = matches.assign(body=body, site=site.name, site_lat=site.lat, site_lon=site.lon, site_cell_id=site.cell_id)
+            for other in others if site.cell_id in cells.index else []:
+                matches = best_matches(cells.loc[site.cell_id], space[other], other, comparison)
+                matches = pd.concat([pd.DataFrame({"site_body": body, "site": site.name, "site_lat": site.lat, "site_lon": site.lon, "site_cell_id": site.cell_id}, index=matches.index), matches], axis=1)
                 for feature in comparison.features:                     # what each match is like, and how far it is from the site on each feature
                     name = column(feature.feature)
                     matches[f"site_{name}"] = tables[body].at[site.cell_id, name]
-                    matches[f"earth_{name}"] = tables["earth"].loc[matches.earth_cell_id, name].to_numpy()
-                    matches[f"dz_{name}"] = space["earth"].loc[matches.earth_cell_id, feature.feature].to_numpy() - space[body].at[site.cell_id, feature.feature]
+                    matches[f"match_{name}"] = tables[other].loc[matches.match_cell_id, name].to_numpy()
+                    matches[f"dz_{name}"] = space[other].loc[matches.match_cell_id, feature.feature].to_numpy() - cells.at[site.cell_id, feature.feature]
                 site_rows.append(matches)
-    results["earth"] = earth_results
     results["sites"] = pd.concat(site_rows, ignore_index=True) if site_rows else pd.DataFrame()
     return results, center, spread

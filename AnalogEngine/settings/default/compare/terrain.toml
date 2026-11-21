@@ -1,12 +1,12 @@
-# Terrain: how alike the shape of the ground is on Earth and on other bodies.
+# Terrain: how alike the shape of the ground is on different bodies.
 # Every value is a starting point taken from the notebooks; change it and run python -m analog.engine compare again.
 
 name = "Terrain"
-bodies = ["moon", "mars"]               # compared with Earth
-earth_filters = ["land", "land cover"]  # filter groups (analog.filters) an Earth cell has to pass to take part
-neighbours = 25                         # cells of the other body averaged for an Earth cell's likeness
-matches = 10                            # Earth matches kept for each reference site
-match_separation_km = 300               # matches of one site at least this far apart, so they are not one cluster
+bodies = ["earth", "moon", "mars"]          # every body is compared with every other, both ways
+filters = {earth = ["land", "land cover"]}  # per body, filter groups (analog.filters) a cell has to pass to take part; a body left out takes part with every cell that has the features
+neighbours = 25                             # cells of the other body averaged for a cell's likeness to it
+matches = 10                                # matches kept for each reference site on each other body
+match_separation_km = 300                   # matches of one site at least this far apart, so they are not one cluster
 
 # transform: log for features that span orders of magnitude (log of 1 + value), none otherwise. weight: how much the feature counts.
 features = [
