@@ -136,15 +136,12 @@ def mola_mosaic(dataset, body):
 
 # ----------------------------------------------------------------------------- positions of things
 
-BASALTIC_TYPES = r"shield|volcanic field|fissure|lava cone|lava field|pyroclastic cone"
-
-
-def holocene_volcanoes(basaltic=False):
-    """Reader for Smithsonian GVP Holocene volcanoes. basaltic keeps only types that are mostly effusive basalt (shields, volcanic fields, fissure vents, lava cones): the file has no rock type, so the volcano type stands in for it."""
+def holocene_volcanoes(types=""):
+    """Reader for Smithsonian GVP Holocene volcanoes. types, if given, keeps only volcanoes whose VolcanoType matches it (a regular expression, ignoring case)."""
     def read(dataset, body):
         volcanoes = pd.read_csv(dataset.on_disk()[0]).rename(columns={"LatitudeDecimal": "lat", "LongitudeDecimal": "lon"}).dropna(subset=["lat", "lon"])
-        if basaltic:
-            volcanoes = volcanoes[volcanoes.VolcanoType.str.contains(BASALTIC_TYPES, case=False, na=False)]
+        if types:
+            volcanoes = volcanoes[volcanoes.VolcanoType.str.contains(types, case=False, na=False)]
         return volcanoes.assign(lon=body.coordinates.east_lon(volcanoes.lon))
     return read
 

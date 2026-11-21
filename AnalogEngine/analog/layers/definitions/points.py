@@ -3,8 +3,10 @@ from ..layer import Layer, Function, Source
 from ..readers import holocene_volcanoes, wikidata_points, robbins_mars_craters, lroc_pits
 
 
+BASALTIC_TYPES = r"shield|volcanic field|fissure|lava cone|lava field|pyroclastic cone"      # volcano types that are mostly effusive basalt: the GVP list has no rock type, so the volcano type stands in for it
+
 VOLCANOES = Function(id="volcanoes", name="Volcanoes", unit="km, count", values="points", sources=[Source(dataset="volcanoes", read=holocene_volcanoes())])
-BASALTIC_VOLCANOES = Function(id="basaltic_volcanoes", name="Basaltic volcanoes (by volcano type)", unit="km, count", values="points", sources=[Source(dataset="volcanoes", read=holocene_volcanoes(basaltic=True))])
+BASALTIC_VOLCANOES = Function(id="basaltic_volcanoes", name="Basaltic volcanoes (by volcano type)", unit="km, count", values="points", sources=[Source(dataset="volcanoes", read=holocene_volcanoes(types=BASALTIC_TYPES))])
 CRATERS = Function(id="craters", name="Impact craters", unit="km, count", values="points", sources=[Source(dataset="earth_craters", read=wikidata_points), Source(dataset="moon_craters"), Source(dataset="mars_craters", read=robbins_mars_craters)])
 PITS = Function(id="pits", name="Pits", unit="km, count", values="points", sources=[Source(dataset="moon_pits", read=lroc_pits)])
 CAVES = Function(id="caves", name="Cave candidates", unit="km, count", values="points", sources=[Source(dataset="mars_caves")])

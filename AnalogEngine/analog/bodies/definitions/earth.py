@@ -1,5 +1,5 @@
 """Earth."""
-from .body import Body, Shape, Coordinates, Environment
+from ..body import Body, Shape, Coordinates, Environment
 
 
 FACT_SHEET = "NASA Earth Fact Sheet, https://nssdc.gsfc.nasa.gov/planetary/factsheet/earthfact.html"

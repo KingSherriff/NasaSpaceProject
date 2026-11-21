@@ -6,7 +6,7 @@ from typing import Callable
 from dataclasses import dataclass
 from .readers import Dem
 from .methods import terrain, finish, field_stats, point_stats
-from ..download.downloads import DATASETS
+from ..download import DATASETS
 
 
 FIELD_STATS = ("mean", "min", "max", "p10", "p50", "p90")        # of the measured values that fall in a cell

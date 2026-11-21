@@ -1,5 +1,5 @@
 """The Moon."""
-from .body import Body, Shape, Coordinates, Environment
+from ..body import Body, Shape, Coordinates, Environment
 
 
 FACT_SHEET = "NASA Moon Fact Sheet, https://nssdc.gsfc.nasa.gov/planetary/factsheet/moonfact.html"
