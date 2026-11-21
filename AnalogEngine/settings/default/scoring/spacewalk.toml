@@ -1,0 +1,24 @@
+# Spacewalk (EVA): open ground walkable in a suit. Every value is a starting point from notebooks/Scoring.py.
+
+name = "Spacewalk"
+margin = 0.03                               # Moon and Mars scores closer than this: label both
+reference_filters = ["land"]                # percentiles rank among the Earth cells passing these filters
+
+gate_filters = ["land", "land cover"]
+gate = [
+    {feature = "land_cover.bare.mean", min = 30},
+]
+site_filters = ["slope"]                    # walkable in a suit: the slope filter
+site = []
+
+profiles = [
+    {body = "moon", feature = "temperature.air.range.mean", as = "percentile", target = 0.90, weight = 2, direction = "min", on = true},
+    {body = "moon", feature = "water.precipitation.total.mean", as = "percentile", target = 0.20, weight = 1, direction = "max", on = true},
+    {body = "moon", feature = "land_cover.bare.mean", as = "fraction", target = 1.0, weight = 1, direction = "min", on = true},
+    {body = "moon", feature = "terrain.elevation.mean", as = "percentile", target = 0.80, weight = 1, direction = "min", on = true},
+    {body = "mars", feature = "temperature.air.mean.mean", as = "percentile", target = 0.40, weight = 1, direction = "max", on = true},
+    {body = "mars", feature = "terrain.elevation.mean", as = "percentile", target = 0.80, weight = 1.5, direction = "min", on = true},
+    {body = "mars", feature = "water.precipitation.total.mean", as = "percentile", target = 0.10, weight = 2, direction = "max", on = true},
+    {body = "mars", feature = "land_cover.bare.mean", as = "fraction", target = 1.0, weight = 1, direction = "min", on = true},
+    {body = "mars", feature = "temperature.air.range.mean", as = "percentile", target = 0.70, weight = 0.5, direction = "min", on = true},
+]

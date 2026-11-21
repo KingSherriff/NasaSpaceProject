@@ -1,0 +1,24 @@
+# Cave exploration: lava tubes, which form in basaltic lava. Every value is a starting point from notebooks/Scoring.py.
+
+name = "Cave exploration"
+margin = 0.03                               # Moon and Mars scores closer than this: label both
+reference_filters = ["land"]                # percentiles rank among the Earth cells passing these filters
+
+gate_filters = ["land", "forest", "urban"]  # water is left out: a lake or the sea nearby does not matter underground
+gate = [
+    {feature = "points.basaltic_volcanoes.distance", max = 100},
+]
+site_filters = []
+site = [
+    {feature = "points.basaltic_volcanoes.distance", max = 50},
+]
+
+profiles = [
+    {body = "moon", feature = "points.basaltic_volcanoes.distance", as = "proximity", near = 25, far = 100, target = 1.0, weight = 3, direction = "min", on = true},
+    {body = "moon", feature = "water.precipitation.total.mean", as = "percentile", target = 0.20, weight = 1, direction = "max", on = true},
+    {body = "moon", feature = "land_cover.bare.mean", as = "fraction", target = 1.0, weight = 0.5, direction = "min", on = true},
+    {body = "mars", feature = "points.basaltic_volcanoes.distance", as = "proximity", near = 25, far = 100, target = 1.0, weight = 3, direction = "min", on = true},
+    {body = "mars", feature = "water.precipitation.total.mean", as = "percentile", target = 0.20, weight = 1, direction = "max", on = true},
+    {body = "mars", feature = "temperature.air.mean.mean", as = "percentile", target = 0.10, weight = 2, direction = "max", on = true},
+    {body = "mars", feature = "land_cover.bare.mean", as = "fraction", target = 1.0, weight = 0.5, direction = "min", on = true},
+]

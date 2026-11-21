@@ -1,0 +1,22 @@
+# Rover testing: driveable bare ground whose terrain resembles the Moon or Mars. Every value is a starting point from notebooks/Scoring.py.
+
+name = "Rover testing"
+margin = 0.03                               # Moon and Mars scores closer than this: label both
+reference_filters = ["land"]                # percentiles rank among the Earth cells passing these filters
+
+gate_filters = ["land", "land cover"]
+gate = [
+    {feature = "land_cover.bare.mean", min = 50},
+]
+site_filters = ["terrain"]                  # a rover can drive it: the slope and roughness filters
+site = []
+
+profiles = [
+    {body = "moon", feature = "compare.terrain.moon_like", as = "percentile", target = 0.90, weight = 3, direction = "min", on = true},
+    {body = "moon", feature = "water.precipitation.total.mean", as = "percentile", target = 0.20, weight = 1, direction = "max", on = true},
+    {body = "moon", feature = "land_cover.bare.mean", as = "fraction", target = 1.0, weight = 1, direction = "min", on = true},
+    {body = "mars", feature = "compare.terrain.mars_like", as = "percentile", target = 0.90, weight = 3, direction = "min", on = true},
+    {body = "mars", feature = "water.precipitation.total.mean", as = "percentile", target = 0.10, weight = 2, direction = "max", on = true},
+    {body = "mars", feature = "land_cover.bare.mean", as = "fraction", target = 1.0, weight = 1, direction = "min", on = true},
+    {body = "mars", feature = "temperature.air.mean.mean", as = "percentile", target = 0.40, weight = 1, direction = "max", on = true},
+]

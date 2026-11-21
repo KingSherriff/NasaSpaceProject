@@ -1,0 +1,19 @@
+# Filters: rules that keep or exclude cells, one line each. Every value is a starting point taken from the notebooks:
+# assume it is wrong until checked. Change it here and run python -m analog.engine filters again.
+#
+# body        body id (analog.bodies)
+# id          short name, unique per body; its result is the column pass_<id>
+# feature     what is tested, as layer.function.statistic
+# min, max    a cell passes when min <= value <= max; leave one out for no bound
+# on          true or false
+# if_missing  pass or fail: what a cell gets when it has no value, because there is no data there or no source for the feature
+# group       filters that belong together; consumers can ask for whole groups
+
+filters = [
+    {body = "earth", id = "land", feature = "land_cover.land.mean", min = 1, on = true, if_missing = "pass", group = "land", note = "At least one WorldClim land pixel (9 per cell, 11% each): the notebooks' land cells"},
+    {body = "earth", id = "forest", feature = "land_cover.forest.mean", max = 10, on = true, if_missing = "pass", group = "land cover", note = "Notebook value; not checked against the literature"},
+    {body = "earth", id = "urban", feature = "land_cover.urban.mean", max = 2, on = true, if_missing = "pass", group = "land cover", note = "Notebook value; not checked against the literature"},
+    {body = "earth", id = "water", feature = "land_cover.water.mean", max = 25, on = true, if_missing = "pass", group = "land cover", note = "Notebook value; not checked against the literature"},
+    {body = "earth", id = "slope", feature = "terrain.slope.p90", max = 15, on = true, if_missing = "pass", group = "terrain", note = "Steepest tenth of the cell. Notebook value; not checked against the literature"},
+    {body = "earth", id = "roughness", feature = "terrain.roughness.p10", max = 15, on = true, if_missing = "pass", group = "terrain", note = "Smoothest tenth of the cell. Notebook value; not checked against the literature"},
+]

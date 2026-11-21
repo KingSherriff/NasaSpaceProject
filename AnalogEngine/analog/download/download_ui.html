@@ -1,0 +1,326 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Analog data downloads</title>
+<style>
+  :root { --bg: #f6f5f2; --card: #fff; --head: #f0efea; --hover: #faf8f5; --sel: #fdf1ea; --text: #1d1d1f; --muted: #5f5f66; --line: #e0dfd9; --strong: #b9b8b1;
+          --accent: #c1440e; --on-accent: #fff; --ok: #2f7d4f; --warn: #8a5a00; --err: #b3261e; --focus: #1a5fd0;
+          --earth: #2a6a99; --moon: #5f5f66; --mars: #a8441a; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #151517; --card: #1f1f22; --head: #29292d; --hover: #242428; --sel: #2d221c; --text: #ececee; --muted: #a3a3ab; --line: #34343a; --strong: #55555d;
+            --accent: #e0703f; --on-accent: #151517; --ok: #5cbf86; --warn: #e0a63f; --err: #f2766d; --focus: #7aa7ff;
+            --earth: #7ab3e0; --moon: #b5b5bd; --mars: #ec8a5f; }
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  main { max-width: 1280px; margin: 0 auto; padding: 24px 16px 32px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  a { color: inherit; text-underline-offset: 2px; }
+  code { font: 12.5px ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+  :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .intro { margin: 0 0 8px; color: var(--muted); max-width: 90ch; }
+  .muted { color: var(--muted); }
+  .ok { color: var(--ok); } .warn { color: var(--warn); } .err { color: var(--err); } .acc { color: var(--accent); }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  button { font: inherit; padding: 6px 12px; border-radius: 6px; border: 1px solid var(--strong); background: var(--card); color: var(--text); cursor: pointer; }
+  button:hover:not(:disabled) { border-color: var(--text); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; padding: 6px 16px; }
+  button:disabled { opacity: .45; cursor: default; }
+
+  .toolbar { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 10px 0; }
+  .tb-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  .tb-msg { margin-bottom: 8px; font-weight: 600; }
+  .total { margin-left: auto; }
+  .seg { display: inline-flex; border: 1px solid var(--strong); border-radius: 6px; overflow: hidden; }
+  .seg button { border: 0; border-radius: 0; padding: 5px 12px; }
+  .seg button + button { border-left: 1px solid var(--strong); }
+  .seg button[aria-pressed=true] { background: var(--text); color: var(--bg); }
+  .runinfo { flex: 1; min-width: 220px; }
+  progress { display: block; width: 100%; height: 6px; margin: 2px 0 4px; accent-color: var(--accent); }
+
+  table { width: 100%; border-collapse: separate; border-spacing: 0; background: var(--card); border: 1px solid var(--line); border-radius: 8px; overflow: clip; }
+  th, td { padding: 8px 12px; text-align: left; vertical-align: top; }
+  thead th { position: sticky; top: var(--toolbar, 0px); z-index: 1; background: var(--card); font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); }
+  .grp th { background: var(--head); padding: 6px 12px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); border-bottom: 1px solid var(--line); }
+  tbody + tbody .grp th { border-top: 1px solid var(--line); }
+  .ds td { border-top: 1px solid var(--line); }
+  .grp + .ds td { border-top: 0; }
+  .ds.pick { cursor: pointer; }
+  .ds.pick:hover td { background: var(--hover); }
+  .ds.on td, .ds.on + .fail td { background: var(--sel); }
+  .c-box { width: 36px; padding-right: 0; }
+  .c-box input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--accent); cursor: pointer; }
+  .name { font-weight: 600; margin-right: 6px; cursor: inherit; }
+  .tag { display: inline-block; font-size: 11px; line-height: 16px; padding: 0 6px; margin-right: 4px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+  .sub { font-size: 12.5px; color: var(--muted); }
+  .c-body { width: 70px; font-size: 13px; font-weight: 600; }
+  .b-earth { color: var(--earth); } .b-moon { color: var(--moon); } .b-mars { color: var(--mars); }
+  .c-num { width: 80px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .c-st { width: 160px; }
+  td.c-st { font-size: 13px; }
+  .fail td { padding-top: 0; font-size: 12.5px; }
+  .mb { display: none; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 290px; gap: 24px; align-items: start; }
+  .help { position: sticky; top: 10px; background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 14px 16px; font-size: 13px; }
+  .help h2 { font-size: 15px; margin: 0 0 8px; }
+  .help h3 { font-size: 13px; margin: 16px 0 4px; }
+  .help ol { margin: 0; padding-left: 18px; }
+  .help li + li { margin-top: 6px; }
+  .help p { margin: 0; }
+  .help code { font-size: 12px; }
+  .help ol ol { margin-top: 2px; }
+  .help li li { margin-top: 0; }
+  .help .cmd { display: block; margin: 2px 0 6px; padding: 4px 8px; border-radius: 4px; background: var(--bg); }
+  @media (max-width: 960px) {                                 /* the help panel moves below the table */
+    .layout { grid-template-columns: minmax(0, 1fr); }
+    .help { position: static; }
+  }
+  @media (max-width: 640px) {                                 /* rows become a grid: name on the left, size above status on the right */
+    table, thead, tbody { display: block; }
+    tr { display: grid; grid-template-columns: 28px 1fr auto; }
+    th, td { padding: 8px; }
+    thead th { position: static; }
+    thead th:nth-child(n+3), .c-body { display: none; }
+    .grp th { grid-column: 1 / -1; }
+    .ds td { border-top: 0; }
+    .ds + .ds, .fail + .ds { border-top: 1px solid var(--line); }
+    .ds > td:nth-child(-n+2) { grid-row: 1 / 3; }
+    .c-num { grid-column: 3; grid-row: 1; width: auto; padding-bottom: 0; }
+    .c-st { grid-column: 3; grid-row: 2; width: auto; max-width: 120px; text-align: right; padding-top: 0; }
+    .fail td:first-child { display: none; }
+    .fail td { grid-column: 1 / -1; padding-left: 36px; }
+    .mb { display: inline; }
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>Analog data downloads</h1>
+  <p class="intro">Downloads the public datasets behind the Analog map. You only need this to rebuild the map data; the app already includes what it shows.</p>
+  <noscript><p class="err">This page needs JavaScript. From a terminal instead: <code>python -m analog.download.downloads --recommended</code></p></noscript>
+
+  <div class="layout">
+  <div>
+  <div class="toolbar" id="toolbar">
+    <div class="tb-msg" id="msgline" hidden><span id="msg" role="status"></span> <button id="retry" hidden>Retry failed</button></div>
+    <div class="tb-row" id="pick">
+      <span class="muted">Show</span><div class="seg" role="group" aria-label="Show datasets for" id="bodies"></div>
+      <button id="rec">Select recommended</button>
+      <span class="total" id="total"></span>
+      <button class="primary" id="go" disabled>Download</button>
+    </div>
+    <div class="tb-row" id="run" hidden>
+      <div class="runinfo"><progress id="pbar" max="1" value="0"></progress><span id="detail" class="muted"></span></div>
+      <button id="cancel">Cancel</button>
+    </div>
+  </div>
+
+  <table id="table">
+    <thead><tr><th class="c-box"><input type="checkbox" id="allbox" aria-label="Select all shown datasets"></th><th>Dataset</th><th class="c-body">Body</th><th class="c-num">Size</th><th class="c-st">Status</th></tr></thead>
+    <tbody><tr><td colspan="5" class="muted">Loading…</td></tr></tbody>
+  </table>
+
+  </div>
+
+  <aside class="help" aria-labelledby="help-title">
+    <h2 id="help-title">How it works</h2>
+    <ol>
+      <li>Pick datasets. The recommended set, which is what the pipeline uses today, is already selected.</li>
+      <li>Press Download. Files are saved to <code id="raw">data/raw</code>, one folder per dataset. Anything already there is skipped.</li>
+      <li>Keep the terminal that started this page open until downloads finish. You can close this tab and come back.</li>
+      <li>Then run the notebooks in <code>AnalogEngine/notebooks</code>, in this order:
+        <ol type="a"><li><code>Moon Mars topography.py</code></li><li><code>Cells filtering.py</code></li><li><code>Scoring.py</code></li></ol></li>
+    </ol>
+    <h3>NASA account</h3>
+    <p>Datasets marked <span class="tag">NASA account</span> need a free <a href="https://urs.earthdata.nasa.gov/users/new" target="_blank" rel="noopener">NASA Earthdata account<span class="sr"> (opens in new tab)</span></a>. Everything else downloads without one. To get them, set <code>EARTHDATA_USERNAME</code> and <code>EARTHDATA_PASSWORD</code> in the terminal before starting this page.</p>
+    <h3>If something goes wrong</h3>
+    <p>A failed dataset shows the reason in its row, and Retry failed downloads only those again. If a download is cancelled or interrupted, start it again: finished files are kept and only the unfinished file starts over.</p>
+    <h3>From a terminal</h3>
+    <p>Download the recommended set:</p><code class="cmd">python -m analog.download.downloads --recommended</code>
+    <p>List what is on disk:</p><code class="cmd">python -m analog.download.downloads</code>
+  </aside>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const size = (mb) => (mb >= 1e6 ? `${(mb / 1e6).toFixed(1)} TB` : mb >= 1000 ? `${(mb / 1000).toFixed(1)} GB` : mb >= 1 ? `${Math.round(mb)} MB` : '< 1 MB');
+const full = (d) => d.have >= d.count;
+const left = (d) => d.mb * Math.max(0, 1 - d.have / d.count);
+const shown = (d) => only === 'All' || d.body === only;
+const picked = () => state.datasets.filter((d) => selected.has(d.id) && !full(d));
+const recommended = () => new Set(state.datasets.filter((d) => d.recommended && !full(d)).map((d) => d.id));
+let state, selected, timer, listKey, started, wasRunning = false, offline = false, dismissed = false, notice = '', only = 'All';
+
+function status(d) {
+  const s = state.status[d.id] || '';
+  if (s === 'running') return ['Downloading', 'acc'];
+  if (s === 'queued') return ['Waiting', 'muted'];
+  if (full(d)) return ['✓ Downloaded', 'ok'];
+  if (s.startsWith('error')) return ['Failed', 'err'];
+  if (d.have) return [`Partly downloaded (${d.count >= 100 ? `${Math.floor((100 * d.have) / d.count)}%` : `${d.have} of ${d.count} files`})`, 'warn'];
+  if (s === 'cancelled') return ['Cancelled', 'muted'];
+  return ['Not downloaded', 'muted'];
+}
+
+function row(d) {
+  const [text, cls] = status(d), s = state.status[d.id] || '', on = selected.has(d.id) && !full(d), id = esc(d.id), body = esc(d.body), b = `b-${body.toLowerCase()}`;
+  const box = full(d) ? '' : `<input type="checkbox" id="cb-${id}" data-id="${id}" aria-describedby="sub-${id} st-${id}" ${on ? 'checked' : ''} ${state.running ? 'disabled' : ''}>`;
+  const name = full(d) ? `<span class="name">${esc(d.name)}</span>` : `<label class="name" for="cb-${id}">${esc(d.name)}</label>`;
+  const fix = d.login ? 'This dataset needs a working NASA Earthdata login.' : 'Try again; if it keeps failing, the source site may be down.';
+  return `<tr class="ds${full(d) ? '' : ' pick'}${on ? ' on' : ''}">
+    <td class="c-box">${box}</td>
+    <td>${name}${d.recommended ? '<span class="tag">Recommended</span>' : ''}${d.login ? '<span class="tag">NASA account</span>' : ''}
+      <div class="sub" id="sub-${id}"><span class="mb ${b}">${body} · </span>${esc(d.about)} · <a id="src-${id}" href="${esc(d.page)}" target="_blank" rel="noopener">${esc(d.source)}<span class="sr"> (opens in new tab)</span></a></div></td>
+    <td class="c-body ${b}">${body}</td>
+    <td class="c-num">${size(d.mb)}</td>
+    <td class="c-st ${cls}" id="st-${id}">${esc(text)}</td>
+  </tr>${s.startsWith('error') ? `<tr class="fail"><td></td><td colspan="4" class="err"><b>Download failed.</b> ${fix} <span class="muted">Error: ${esc(s.slice(7))}</span></td></tr>` : ''}`;
+}
+
+function renderList() {
+  const focus = document.activeElement?.id;                 // the table is rebuilt, so put keyboard focus back afterwards
+  const groups = [...new Set(state.datasets.map((d) => d.group))];
+  $('table').querySelectorAll('tbody').forEach((t) => t.remove());
+  $('table').insertAdjacentHTML('beforeend', groups.map((g) => {
+    const ds = state.datasets.filter((d) => d.group === g && shown(d));
+    return !ds.length ? '' : `<tbody><tr class="grp"><th colspan="5" scope="colgroup">${esc(g)}</th></tr>${ds.map(row).join('')}</tbody>`;
+  }).join(''));
+  const bodies = ['All', ...new Set(state.datasets.map((d) => d.body))];
+  $('bodies').innerHTML = bodies.map((b) => `<button type="button" id="show-${esc(b)}" data-body="${esc(b)}" aria-pressed="${b === only}">${esc(b)}</button>`).join('');
+  const choosable = state.datasets.filter((d) => shown(d) && !full(d)), n = choosable.filter((d) => selected.has(d.id)).length;
+  $('allbox').checked = n > 0 && n === choosable.length;
+  $('allbox').indeterminate = n > 0 && n < choosable.length;
+  $('allbox').disabled = state.running || !choosable.length;
+  if (focus) $(focus)?.focus();
+}
+
+function eta(done, total) {
+  if (!started || done < started[1]) started = [Date.now(), done];
+  const secs = (Date.now() - started[0]) / 1000, rate = (done - started[1]) / secs;
+  if (secs < 15 || rate <= 0) return '';
+  const min = Math.ceil(((total - done) / rate) * 1.2 / 60);                       // padded, as estimates tend to run long
+  return min <= 1 ? 'about a minute left' : min < 90 ? `about ${min} minutes left` : min < 2880 ? `about ${Math.round(min / 60)} hours left` : `about ${Math.round(min / 1440)} days left`;
+}
+
+function say(text, cls = '') {
+  if ($('msg').textContent !== text) $('msg').textContent = text;                 // unchanged text is not announced again
+  $('msg').className = cls;
+  $('msgline').hidden = !text;
+}
+
+function renderBar() {
+  const running = !!state?.running;
+  $('pick').hidden = running;
+  $('run').hidden = !running;
+  $('retry').hidden = true;
+  if (offline) return say('The download server is not responding. If its terminal was closed, start it again with python -m analog.download.download_ui, then reload this page.', 'err');
+  if (!state) return;
+
+  const run = Object.keys(state.status), st = (d) => state.status[d.id];
+  if (running) {
+    const ds = run.map((id) => state.datasets.find((d) => d.id === id));
+    const weight = (d) => ((full(d) && st(d) === 'queued') || /^(already|error|cancelled)/.test(st(d)) ? 0 : d.mb);   // skipped and failed datasets are no work
+    const now = ds.find((d) => st(d) === 'running');
+    const total = ds.reduce((t, d) => t + weight(d), 0);
+    const done = ds.filter((d) => !['queued', 'running'].includes(st(d))).reduce((t, d) => t + weight(d), 0) + (now ? weight(now) * (state.fraction || 0) : 0);
+    say(now ? `Downloading ${ds.indexOf(now) + 1} of ${ds.length}: ${now.name}` : 'Starting…');
+    $('pbar').value = total ? done / total : 0;
+    $('detail').textContent = [state.detail, total && `${Math.floor((100 * done) / total)}% of about ${size(total)}`, eta(done, total), 'keep the terminal that started this page open'].filter(Boolean).join(' · ');
+    if (now && state.fraction != null) $(`st-${now.id}`).textContent = `Downloading ${Math.floor(100 * state.fraction)}%`;
+    return;
+  }
+
+  const p = picked(), hidden = p.filter((d) => !shown(d)).length;
+  $('total').textContent = !p.length ? 'Nothing selected' : `${p.length} selected · about ${size(p.reduce((t, d) => t + left(d), 0))}${hidden ? ` (${hidden} hidden by the filter)` : ''}`;
+  $('go').disabled = !p.length;
+
+  const failed = run.filter((id) => state.status[id].startsWith('error'));
+  const count = (s) => run.filter((id) => state.status[id] === s).length;
+  if (notice) say(notice, 'err');
+  else if (!run.length || dismissed) say('');
+  else if (failed.length) {
+    say(`Finished with problems: ${count('done')} downloaded, ${failed.length} failed. The failed rows say why.`, 'err');
+    $('retry').hidden = false;
+    $('retry').onclick = () => { selected = new Set(failed); download(); };
+  } else if (count('cancelled')) say('Download cancelled. Finished files are kept; the file that was in progress starts over next time.');
+  else say(`Download complete: ${count('done')} downloaded${count('already on disk') ? `, ${count('already on disk')} were already here` : ''}. Next, run the notebooks (step 4 under How it works).`, 'ok');
+}
+
+function render() {
+  if (state) {
+    const key = JSON.stringify([state.datasets.map((d) => d.have), state.status, state.running, only, [...selected]]);
+    if (key !== listKey) { listKey = key; renderList(); }
+    $('raw').textContent = state.raw_dir;
+  }
+  renderBar();
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  try {
+    state = await (await fetch('/api/state')).json();
+    offline = false;
+  } catch {
+    offline = true;
+  }
+  if (state) {
+    selected ??= recommended();
+    if (state.running && !wasRunning) started = null;
+    wasRunning = state.running;
+  }
+  render();
+  if (offline || state?.running) timer = setTimeout(refresh, offline ? 3000 : 1000);
+}
+
+async function post(path, data = {}) {
+  notice = '';
+  try {
+    const r = await fetch(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(data) });
+    if (!r.ok) notice = `Could not start: ${(await r.json()).error}.`;
+  } catch {
+    offline = true;
+  }
+  refresh();
+}
+
+function download() {
+  const mb = picked().reduce((t, d) => t + left(d), 0);
+  if (mb > 100000 && !confirm(`This is about ${size(mb)} to download. Start anyway?`)) return;
+  dismissed = false;
+  post('/api/download', { ids: picked().map((d) => d.id) });
+}
+
+function changed() {
+  dismissed = true;
+  notice = '';
+  render();
+}
+
+document.addEventListener('change', (e) => {
+  if (e.target.id === 'allbox') {
+    const choosable = state.datasets.filter((d) => shown(d) && !full(d));
+    choosable.forEach((d) => (e.target.checked ? selected.add(d.id) : selected.delete(d.id)));
+  } else if (e.target.dataset.id) {
+    e.target.checked ? selected.add(e.target.dataset.id) : selected.delete(e.target.dataset.id);
+  } else return;
+  changed();
+});
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('button, a, input, label, tr');
+  if (t?.dataset.body) { only = t.dataset.body; render(); }
+  else if (t?.matches('tr.pick') && !state.running && !getSelection().toString()) t.querySelector('input').click();   // the whole row toggles its checkbox, unless text is being selected
+});
+$('rec').onclick = () => { selected = recommended(); changed(); };
+$('go').onclick = download;
+$('cancel').onclick = () => post('/api/cancel');
+new ResizeObserver(() => document.documentElement.style.setProperty('--toolbar', `${$('toolbar').offsetHeight}px`)).observe($('toolbar'));
+refresh();
+</script>
+</body>
+</html>
