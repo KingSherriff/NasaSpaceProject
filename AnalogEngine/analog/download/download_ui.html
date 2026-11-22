@@ -132,8 +132,7 @@
       <li>Pick datasets. The recommended set, which is what the pipeline uses today, is already selected.</li>
       <li>Press Download. Files are saved to <code id="raw">data/raw</code>, one folder per dataset. Anything already there is skipped.</li>
       <li>Keep the terminal that started this page open until downloads finish. You can close this tab and come back.</li>
-      <li>Then run the notebooks in <code>AnalogEngine/notebooks</code>, in this order:
-        <ol type="a"><li><code>Moon Mars topography.py</code></li><li><code>Cells filtering.py</code></li><li><code>Scoring.py</code></li></ol></li>
+      <li>Then run the engine from <code>AnalogEngine/</code>: <code>python -m analog.engine</code>. It builds the results and the app's data from what was downloaded.</li>
     </ol>
     <h3>NASA account</h3>
     <p>Datasets marked <span class="tag">NASA account</span> need a free <a href="https://urs.earthdata.nasa.gov/users/new" target="_blank" rel="noopener">NASA Earthdata account<span class="sr"> (opens in new tab)</span></a>. Everything else downloads without one. To get them, set <code>EARTHDATA_USERNAME</code> and <code>EARTHDATA_PASSWORD</code> in the terminal before starting this page.</p>
@@ -249,7 +248,7 @@ function renderBar() {
     $('retry').hidden = false;
     $('retry').onclick = () => { selected = new Set(failed); download(); };
   } else if (count('cancelled')) say('Download cancelled. Finished files are kept; the file that was in progress starts over next time.');
-  else say(`Download complete: ${count('done')} downloaded${count('already on disk') ? `, ${count('already on disk')} were already here` : ''}. Next, run the notebooks (step 4 under How it works).`, 'ok');
+  else say(`Download complete: ${count('done')} downloaded${count('already on disk') ? `, ${count('already on disk')} were already here` : ''}. Next, run the engine (step 4 under How it works).`, 'ok');
 }
 
 function render() {

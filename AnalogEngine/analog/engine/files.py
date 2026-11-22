@@ -5,7 +5,7 @@
     data/processed/     results: layers/<body> (made from the data alone), <set>/<step>/<name> (made with a settings set) and <set>/results/ (everything per body, the engine's output), each with a .json of the same name saying how it was made
     exports/            shareable files of a settings set with its results (analog.engine.share)
 
-Downloads go to data/raw/, which belongs to analog.download.
+Downloads go to data/raw/, which belongs to analog.download. The app's data goes to AnalogApp/public/data/, next to AnalogEngine/ (analog.engine.app).
 """
 import json
 import tomllib
@@ -20,6 +20,7 @@ SETTINGS = ROOT / "settings"
 PROCESSED = ROOT / "data" / "processed"
 SITES = ROOT / "data" / "sites.csv"
 EXPORTS = ROOT / "exports"
+APP = ROOT.parent / "AnalogApp" / "public" / "data"
 
 
 # ----------------------------------------------------------------------------- settings
@@ -77,6 +78,12 @@ def record(path):
     """The .json saying how the result at path (without a suffix) was made; empty if there is none."""
     path = path.with_suffix(".json")
     return json.loads(path.read_text()) if path.exists() else {}
+
+
+def sites_of(settings):
+    """The sites file a set's results were made with: its own copy for a set loaded from a shared file, otherwise data/sites.csv."""
+    loaded = PROCESSED / settings / "sites.csv"
+    return loaded if loaded.exists() else SITES
 
 
 def layer_table(body_id):

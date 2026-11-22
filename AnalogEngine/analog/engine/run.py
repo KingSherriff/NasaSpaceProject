@@ -5,6 +5,7 @@
     compare   how alike the cells of different bodies are, every body with every other, both ways (analog.compare)
     scoring   how well cells of each searched body suit each application as an analog of another body (analog.scoring); uses the compare results of the same set
     results   the engine's output: per body, one table of every cell with its measurements and every step's results, plus the site matches, with a record of everything that made them (data/processed/<set>/results/). analog.engine.share packs it into one file to send
+    app       a slim copy of the results for the app (AnalogApp/public/data/, analog.engine.app); then npm run dev in AnalogApp/ shows them
 
 Filters are applied afresh wherever a step needs them, so they always follow the settings.
 
@@ -17,14 +18,14 @@ Run from AnalogEngine/:
 import argparse
 import pandas as pd
 from datetime import datetime
-from . import files, share
+from . import files, share, app
 from .. import filters, compare, scoring
 from ..bodies import BODIES, sites
 from ..layers import LAYERS
 from ..layers.table import values
 
 
-STEPS = ["layers", "filters", "compare", "scoring", "results"]
+STEPS = ["layers", "filters", "compare", "scoring", "results", "app"]
 COLUMNS = {"<layer>_<function>_<statistic>": "measurements (analog.layers)", "filters_*": "filter results: pass_<id>, passes_all, excluded_by (analog.filters)", "compare_<comparison>_*": "comparison results (analog.compare)", "scoring_<application>_*": "score_<body>, label, quality (analog.scoring)"}
 
 
@@ -45,7 +46,7 @@ def applications(settings):
 # ----------------------------------------------------------------------------- steps
 
 def run_layers(body_id, picks={}, redo=()):
-    """A body's layer table: every function that has a source, from its saved copy unless named in redo. picks maps "layer.function" to a dataset id."""
+    """A body's layer table: every function that has a source, from its saved copy unless named in redo. picks maps "layer.function" to a dataset id. A function whose downloads are gone keeps the result saved from them: it can be used but not computed again."""
     body, folder = BODIES[body_id], files.PROCESSED / "layers"
     cells, used, passes = body.grid.cells().set_index("cell_id"), {}, {}
     print(f"{body.name}: {body.grid.size:,} cells of {body.grid.cell_deg:.4g} degrees ({body.cell_km:.1f} km)")
@@ -54,12 +55,13 @@ def run_layers(body_id, picks={}, redo=()):
             key = f"{layer.id}.{function.id}"
             if not function.sources_for(body):
                 continue
-            source = function.source_for(body, picks.get(key, ""))
+            kept = folder / body.id / f"grid-{body.grid.nrows}" / layer.id / function.id
+            source = function.source_for(body, picks.get(key, "")) or next((source for source in function.sources_for(body) if (kept / f"{source.dataset}.parquet").exists()), None)
             if source is None:
                 print(f"  {key:<30} {function.missing(body)}")
                 continue
-            saved = folder / body.id / f"grid-{body.grid.nrows}" / layer.id / function.id / f"{source.dataset}.parquet"
-            if saved.exists() and key not in redo and layer.id not in redo:
+            saved, note = kept / f"{source.dataset}.parquet", "" if source.downloaded else "  (saved copy; the download is not on disk)"
+            if saved.exists() and (note or (key not in redo and layer.id not in redo)):
                 table = pd.read_parquet(saved)
             else:
                 print(f"  {key:<30} {source.dataset}, computing", end="\r")
@@ -68,7 +70,7 @@ def run_layers(body_id, picks={}, redo=()):
                 table.to_parquet(saved)
             cells = cells.join(table.add_prefix(f"{layer.id}_{function.id}_"))
             used[key] = source.dataset
-            print(f"  {key:<30} {source.dataset:<16} {table.notna().any(axis=1).sum():>9,} cells with a value")
+            print(f"  {key:<30} {source.dataset:<16} {table.notna().any(axis=1).sum():>9,} cells with a value{note}")
     files.write(folder / body.id, cells, {"grid_rows": body.grid.nrows, "sources": used})
     print(f"  saved {len(cells):,} cells and {len(cells.columns)} columns")
 
@@ -125,7 +127,7 @@ def run_scoring(chosen, settings):
     """Score applications on the cells of the bodies each one searches, and check each application's known sites, which should get a label."""
     compared, tables, rules = files.compare_results(settings), {}, {}
     for application in chosen:
-        results = {}
+        results, no_data = {}, {}
         print(application.name)
         for body in application.search:
             if not scoring.targets(application, body):
@@ -135,13 +137,14 @@ def run_scoring(chosen, settings):
                 tables[body], rules[body] = files.layer_table(body), filters.load(filter_lines(settings), body)
             own = {comparison: by_body[body] for comparison, by_body in compared.items() if body in by_body}
             results[body], missing = scoring.run(application, body, tables[body], filters.apply(tables[body], rules[body])[0], rules[body], own)
+            no_data[body] = missing
             labels = results[body].label
             counts = ", ".join(f"{label} {count:,}" for label, count in labels[labels != ""].value_counts().items())
             print(f"  {BODIES[body].name:<5} {(labels != '').sum():>7,} site cells ({counts or 'none'})" + (f"; no data for {', '.join(missing)}" if missing else ""))
             for site in sites.used_for(files.SITES, body, application.id).itertuples():
                 label, quality = labels.at[site.cell_id], results[body].at[site.cell_id, "quality"]
                 print(f"    {site.name:<34} {label + f'  quality {quality:.2f}' if label else 'no label'}")
-        files.write(files.results(settings, "scoring") / application.id, results, {"settings": settings, "application": application})
+        files.write(files.results(settings, "scoring") / application.id, results, {"settings": settings, "application": application, "no_data": no_data})
 
 
 def run_results(settings):
@@ -194,6 +197,8 @@ def run(steps=STEPS, settings="default", bodies=(), picks={}, redo=()):
         run_scoring(list(applications(settings).values()), settings)
     if "results" in steps:
         run_results(settings)
+    if "app" in steps:
+        app.export(settings)
 
 
 def main():
