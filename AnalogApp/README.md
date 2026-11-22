@@ -1,2 +1,2 @@
 # Analog
-NASA Space Apps 2026 (Edmonton). `npm install && npm run dev`. Data: `public/data/frontend_cells.json` (columnar, loaded once).
+NASA Space Apps 2026 (Edmonton). `npm install && npm run dev`, with `python -m analog.engine.serve` running in `AnalogEngine/` for the Data and Experiments pages (downloads, definitions, engine runs); the Map page works without it. Data: `public/data/analog.json` and one `<body>.json.gz` per body, written by the engine (`python -m analog.engine` in `AnalogEngine/`, its `app` step); every body is shown on its own grid, as a globe or a flat map.

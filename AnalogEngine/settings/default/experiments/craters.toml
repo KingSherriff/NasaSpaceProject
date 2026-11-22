@@ -1,0 +1,22 @@
+# Craters: exposed impact structures, preserved and visible. Every number is a starting point from the hackathon notebooks: assume it is wrong until checked.
+# The keys are explained in analog/experiments.py, the factors in ../factors.toml.
+
+name = "Craters"
+about = "Exposed impact structures, preserved and visible. A crater under forest, a city or a lake is not an exposed analog; the terrain filters are left out, as crater rims are steep by nature. Every number is a starting point from the hackathon notebooks: assume it is wrong until checked."
+search = ["earth", "moon", "mars"]              # bodies whose cells are scored, each as an analog of the other bodies
+margin = 0.03                                   # the two best scores closer than this: label both
+rank_among = ["land"]                           # percentile ranks are among the scored body's cells passing these of its filters (a body without them: all its cells)
+exclude = ["land", "land cover"]                # a crater under forest, a city or a lake is not an exposed analog; the terrain filters are left out: crater rims are steep by nature
+require = [
+    {factor = "near_crater", max = 50},
+]
+prefer = [
+    {target = "moon", factor = "near_crater", level = 1.0, weight = 3, on = true},
+    {target = "moon", factor = "dry", level = 0.20, weight = 1, on = true},
+    {target = "moon", factor = "bare", level = 1.0, weight = 1, on = true},
+    {target = "mars", factor = "near_crater", level = 1.0, weight = 3, on = true},
+    {target = "mars", factor = "dry", level = 0.10, weight = 2, on = true},
+    {target = "mars", factor = "cold", level = 0.40, weight = 1, on = true},
+    {target = "mars", factor = "bare", level = 1.0, weight = 1, on = true},
+]
+check_sites = ["Haughton Crater, Devon Island", "Meteor Crater, Arizona", "Gosses Bluff, Australia", "Roter Kamm, Namibia", "Wolfe Creek, Australia"]

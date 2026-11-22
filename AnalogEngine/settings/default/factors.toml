@@ -1,0 +1,24 @@
+# Factors: what experiments are built from. A factor says once what an idea such as "dry" means, so every experiment
+# that names it means the same thing; the numbers (levels, weights, limits) are in the experiments.
+#
+# id          the name experiments use
+# feature     the measurement: layer.function.statistic, or compare.<comparison>.<column> for a comparison result.
+#             {target} stands for the body a cell is an analog of
+# read        how a measurement becomes the number compared with a level:
+#             value (as it is), fraction (value / 100), percentile (rank from 0 to 1 among the scored body's cells)
+#             or proximity (1 within near km, falling to 0 at far km)
+# better      lower (only too high counts against a cell), higher (only too low does) or equal (both do)
+# note        anything else
+#
+# python -m analog.engine.define lists every measurement there is and the bodies that have data for it.
+# A new layer or dataset becomes usable by adding a line here; nothing else changes.
+factors = [
+    {id = "dry", feature = "water.precipitation.total.mean", read = "percentile", better = "lower", note = "Little rain or snow over the year"},
+    {id = "bare", feature = "land_cover.bare.mean", read = "fraction", better = "higher", note = "Share of the cell that is bare ground"},
+    {id = "cold", feature = "temperature.air.mean.mean", read = "percentile", better = "lower", note = "Annual mean air temperature"},
+    {id = "temperature_swing", feature = "temperature.air.range.mean", read = "percentile", better = "higher", note = "Air temperature range over the year"},
+    {id = "high", feature = "terrain.elevation.mean", read = "percentile", better = "higher", note = "Elevation; the notebooks used it for thin air and radiation"},
+    {id = "terrain_like_target", feature = "compare.terrain.{target}_like", read = "percentile", better = "higher", note = "Likeness of the terrain to the target body's (the terrain comparison)"},
+    {id = "near_basaltic_volcano", feature = "points.basaltic_volcanoes.distance", read = "proximity", near = 25, far = 100, better = "higher", note = "Lava tubes form in basaltic lava"},
+    {id = "near_crater", feature = "points.craters.distance", read = "proximity", near = 25, far = 100, better = "higher", note = "Distance to the nearest impact crater in the list"},
+]

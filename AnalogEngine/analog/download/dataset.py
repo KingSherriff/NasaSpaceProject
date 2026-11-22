@@ -174,10 +174,11 @@ class Invenio(Listing):
 
 @dataclass
 class Earthdata:
-    """Files found with NASA CMR searches and downloaded with the Earthdata login: every hit of every search. file is a glob for the saved names."""
+    """Files found with NASA CMR searches and downloaded with the Earthdata login: every hit of every search. file is a glob for the saved names; zips among them are unzipped next to themselves if unzip is set."""
     file: str
     searches: list
     count: int = 1
+    unzip: bool = False
 
     def on_disk(self, folder):
         return sorted(path for path in folder.glob(self.file) if path.suffix != ".part")
@@ -189,6 +190,9 @@ class Earthdata:
         if not urls:
             raise RuntimeError(f"nothing found in NASA CMR for {self.searches}")
         download_all([(url, url.rsplit("/", 1)[-1]) for url in urls], folder, report, session=earthaccess.get_requests_https_session())
+        if self.unzip:
+            for path in self.on_disk(folder):
+                unzip(path, folder, report)
 
 
 @dataclass

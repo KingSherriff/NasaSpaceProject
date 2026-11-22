@@ -7,6 +7,11 @@ from .temperature import TEMPERATURE
 from .water import WATER
 from .land_cover import LAND_COVER
 from .points import POINTS
+from .wind import WIND
+from .light import LIGHT
+from .surface import SURFACE
+from .geology import GEOLOGY
+from .access import ACCESS
 
 
-LAYERS = {layer.id: layer for layer in [TERRAIN, TEMPERATURE, WATER, LAND_COVER, POINTS]}
+LAYERS = {layer.id: layer for layer in [TERRAIN, TEMPERATURE, WATER, WIND, LIGHT, SURFACE, GEOLOGY, LAND_COVER, POINTS, ACCESS]}

@@ -26,7 +26,7 @@ from . import files
 from ..bodies import BODIES
 
 
-FORMAT = "analog results 1"
+FORMAT = "analog results 2"
 
 
 def export(settings, note="", to=None):
@@ -81,7 +81,7 @@ def load(path, name=None):
 
 
 def summary(name):
-    """Print what a set's results hold: when and how they were made, the bodies, the labels per application and each site's best match."""
+    """Print what a set's results hold: when and how they were made, the bodies, the labels per experiment and each site's best match."""
     folder = files.results(name, "results")
     made = files.record(folder)
     print(f"Results of settings {made.get('settings', name)}, made {made.get('made', '?')}" + (f", loaded as {name}" if made.get("loaded_as") else ""))
@@ -92,13 +92,13 @@ def summary(name):
         print(f"  {info['name']:<6} {info['cells']:>8,} cells of {info['cell_km']} km, from {sources or 'no data'}")
     name_of = lambda body: BODIES[body].name if body in BODIES else body
     columns = {body: pq.read_schema(folder / f"{body}.parquet").names for body in made.get("bodies", {})}
-    for application in made.get("steps", {}).get("scoring", {}):
+    for experiment in made.get("steps", {}).get("experiments", {}):
         for body, names in columns.items():
-            if (label := f"scoring_{application}_label") not in names:
+            if (label := f"experiment_{experiment}_label") not in names:
                 continue
             labels = pd.read_parquet(folder / f"{body}.parquet", columns=[label]).iloc[:, 0]
             counts = ", ".join(f"{text} {count:,}" for text, count in labels[labels != ""].value_counts().items())
-            print(f"  {application:<10} {name_of(body):<6} {(labels != '').sum():>8,} site cells ({counts or 'none'})")
+            print(f"  {experiment:<10} {name_of(body):<6} {(labels != '').sum():>8,} site cells ({counts or 'none'})")
     matches = folder / "site_matches.parquet"
     if matches.exists() and len(table := pd.read_parquet(matches)):
         for row in table[table["rank"] == 1].itertuples():

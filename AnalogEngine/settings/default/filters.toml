@@ -8,6 +8,10 @@
 # on          true or false
 # if_missing  pass or fail: what a cell gets when it has no value, because there is no data there or no source for the feature
 # group       filters that belong together; consumers can ask for whole groups
+#
+# check_sites  per body, names of known sites (data/sites.csv) that should pass every filter; the filters step reports which do not
+
+check_sites = {earth = ["Atacama Desert", "Antarctic Dry Valleys", "Haughton Crater, Devon Island", "Mauna Kea, Hawaii", "Black Point Lava Flow, Arizona", "Rio Tinto", "Teide"]}
 
 filters = [
     {body = "earth", id = "land", feature = "land_cover.land.mean", min = 1, on = true, if_missing = "pass", group = "land", note = "At least one WorldClim land pixel (9 per cell, 11% each): the notebooks' land cells"},

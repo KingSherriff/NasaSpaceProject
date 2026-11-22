@@ -3,15 +3,24 @@
 What a reader returns:
     Field       measured values with positions, as one measurement or as ready-made statistics over time
     Dem         an elevation model, read a strip of rows at a time
+    Raster      any other raster too large to hold at once, read the same way
     DataFrame   positions of things, with lat and lon columns
 """
+import re
 import numpy as np
 import pandas as pd
+import pyogrio
+import shapely
 import rasterio
 import xarray as xr
 from typing import Callable
 from dataclasses import dataclass
+from rasterio.vrt import WarpedVRT
+from rasterio.enums import Resampling
 from rasterio.windows import Window
+from rasterio.features import rasterize
+from rasterio.transform import from_origin
+from rasterio.warp import calculate_default_transform
 from pyproj import CRS, Transformer
 
 
@@ -30,6 +39,14 @@ class Dem:
     col_lon: np.ndarray     # longitude of each pixel column
 
 
+@dataclass
+class Raster:
+    """A raster with rows of latitude and columns of longitude that is read a strip of rows at a time, as files of a square km a pixel do not fit in memory at once."""
+    read_rows: Callable     # read_rows(top, bottom): values of pixel rows top to bottom - 1, every column, NaN where there is no data
+    row_lat: np.ndarray     # latitude of each pixel row, north first
+    col_lon: np.ndarray     # longitude of each pixel column
+
+
 def raster_band(path, band=1):
     """One band of a raster file as (values, lat, lon) with no-data as NaN: lat per row (north first) and lon per column for a lat/lon raster, one per pixel for a projected one. band is a number, or a word from the band's description such as "mean" (band 1 if none matches)."""
     with rasterio.open(path) as src:
@@ -43,6 +60,30 @@ def raster_band(path, band=1):
         crs = CRS.from_wkt(src.crs.to_wkt())
         lon, lat = Transformer.from_crs(crs, crs.geodetic_crs, always_xy=True).transform(*np.meshgrid(x, y))
         return values, lat, lon
+
+
+def hdf4_layer(path, name):
+    """One layer of an HDF4 file by name, as stored (no scale applied)."""
+    try:
+        with rasterio.open(path) as src:
+            layer = next(sub for sub in src.subdatasets if sub.endswith(":" + name))
+        with rasterio.open(layer) as src:
+            return src.read(1)
+    except rasterio.errors.RasterioIOError:                 # pip builds of GDAL have no HDF4 driver (conda's libgdal-hdf4 does), so read with pyhdf
+        from pyhdf.SD import SD
+        return SD(str(path)).select(name).get()
+
+
+def over_time(maps):
+    """Statistics over time of maps of the same shape, taken one at a time: for every pixel the mean, max, min and range (max - min) of the maps that have a value there, NaN where none has."""
+    total = count = high = low = None
+    for values in maps:
+        if total is None:
+            total, count, high, low = np.zeros(values.shape), np.zeros(values.shape, dtype=int), np.full(values.shape, -np.inf), np.full(values.shape, np.inf)
+        valid = ~np.isnan(values)
+        np.add(total, values, out=total, where=valid), np.add(count, valid, out=count), np.fmax(high, values, out=high), np.fmin(low, values, out=low)      # in place: these maps can be 200 MB each
+    seen = count > 0
+    return {"mean": total / np.where(seen, count, np.nan), "max": np.where(seen, high, np.nan), "min": np.where(seen, low, np.nan), "range": np.where(seen, high - low, np.nan)}
 
 
 # ----------------------------------------------------------------------------- measured values
@@ -87,6 +128,88 @@ def gedi_biomass(dataset, body):
     return Field(lat=lat, lon=body.coordinates.east_lon(lon), values={"": values})
 
 
+def modis_lst(dataset, body):
+    """MODIS MOD11C3 land surface temperature in degrees C: statistics over time of every month's day map and night map (LST_Day_CMG and LST_Night_CMG, Terra's passes at about 10:30 and 22:30 local time). A 0.05 degree global grid with row 0 at the north pole, stored as kelvin / 0.02 with 0 for no data."""
+    def maps():
+        for path in dataset.on_disk():
+            for name in ("LST_Day_CMG", "LST_Night_CMG"):
+                stored = hdf4_layer(path, name)
+                yield np.where(stored == 0, np.nan, stored * 0.02 - 273.15)
+    values = over_time(maps())
+    rows, cols = values["mean"].shape
+    return Field(lat=90 - 180 / rows * (np.arange(rows) + 0.5), lon=-180 + 360 / cols * (np.arange(cols) + 0.5), values=values)
+
+
+def diviner_temperature(dataset, body):
+    """Diviner bolometric brightness temperature of the Moon's surface in degrees C (Williams et al. 2017): statistics over the lunar day of the 96 local-time bins (every 15 minutes) that were observed, in bins of 0.5 degrees, from all nadir observations of 2009 to 2015. One table per 10 degrees of latitude with columns clon, clat, ltim (hours), seven channels and tbol (kelvin); -9999 where a bin was never observed."""
+    cube = np.full((360, 720, 96), np.nan, dtype="float32")
+    for path in dataset.on_disk():
+        table = pd.read_csv(path, skiprows=1, header=None, usecols=[0, 1, 2, 10], names=["lon", "lat", "hour", "kelvin"], skipinitialspace=True)
+        cube[((90 - table.lat) // 0.5).astype(int), ((table.lon + 180) // 0.5).astype(int), (table.hour // 0.25).astype(int)] = np.where(table.kelvin == -9999, np.nan, table.kelvin - 273.15)
+    return Field(lat=90 - 0.5 * (np.arange(360) + 0.5), lon=-180 + 0.5 * (np.arange(720) + 0.5), values=over_time(cube[:, :, hour] for hour in range(96)))
+
+
+def reanalysis_maps(dataset, body, files, value):
+    """Statistics over time of the maps of a Mars reanalysis: value(data) gives the map of every time step of one netCDF file with time, lat and lon. files keeps only the files whose names contain it."""
+    paths = [path for path in dataset.on_disk() if path.suffix == ".nc" and files in path.name]
+
+    def maps():
+        for path in paths:
+            with xr.open_dataset(path) as data:
+                yield from value(data).sortby("lat", ascending=False).transpose("time", "lat", "lon").values
+
+    with xr.open_dataset(paths[0]) as data:
+        lat, lon = np.sort(data.lat.values)[::-1], body.coordinates.east_lon(data.lon.values)
+    return Field(lat=lat, lon=lon, values=over_time(maps()))
+
+
+def nearest_ground(data, variable, level):
+    """A variable of a reanalysis file at the level nearest the ground (the largest sigma or pressure, a few metres up); as it is when level is empty."""
+    return data[variable].isel({level: int(np.argmax(data[level].values))}) if level else data[variable]
+
+
+def reanalysis(variable, level="", files="", offset=-273.15):
+    """Reader for a variable of a Mars reanalysis: statistics over time of its maps. The default offset turns a temperature from kelvin into degrees C; 0 keeps a variable as stored. level names the vertical dimension of a variable in the air, which is taken at the level nearest the ground."""
+    return lambda dataset, body: reanalysis_maps(dataset, body, files, lambda data: nearest_ground(data, variable, level) + offset)
+
+
+def reanalysis_wind(east="u", north="v", level="lev", files=""):
+    """Reader for the wind speed of a Mars reanalysis in m/s, from its eastward and northward winds at the level nearest the ground: statistics over time."""
+    return lambda dataset, body: reanalysis_maps(dataset, body, files, lambda data: np.hypot(nearest_ground(data, east, level), nearest_ground(data, north, level)))
+
+
+def worldclim_monthly(name):
+    """Reader for a WorldClim monthly variable (wind, srad, vapr): statistics over time of its twelve monthly means."""
+    def read(dataset, body):
+        months = [raster_band(dataset.path / f"wc2.1_10m_{name}_{month:02d}.tif") for month in range(1, 13)]
+        _, lat, lon = months[0]
+        return Field(lat=lat, lon=body.coordinates.east_lon(lon), values=over_time(values for values, _, _ in months))
+    return read
+
+
+def modis_cmg(*layers, fill, scale):
+    """Reader for layers of a MODIS global grid product (HDF4, rows from the north pole, columns from 180 west): statistics over time of every file's map of each of layers, stored as value / scale with fill for no data."""
+    def read(dataset, body):
+        def maps():
+            for path in dataset.on_disk():
+                for name in layers:
+                    stored = hdf4_layer(path, name)
+                    yield np.where(stored == fill, np.nan, stored * scale)
+        values = over_time(maps())
+        rows, cols = values["mean"].shape
+        return Field(lat=90 - 180 / rows * (np.arange(rows) + 0.5), lon=-180 + 360 / cols * (np.arange(cols) + 0.5), values=values)
+    return read
+
+
+def odyssey_element(name):
+    """Reader for a Mars Odyssey gamma ray spectrometer element map (the smoothed tables of 5 degree bins, h2o for water): rows of bin center latitude, longitude from 0 to 360 east, concentration and its sigma; 9999.999 where there is none (the poles, where the method does not apply)."""
+    def read(dataset, body):
+        table = pd.read_csv(dataset.path / f"{name}_sr_5x5.tab", sep=r"\s+", header=None, usecols=[0, 1, 2], names=["lat", "lon", "value"])
+        bins = table.pivot(index="lat", columns="lon", values="value").sort_index(ascending=False)
+        return Field(lat=bins.index.to_numpy(), lon=body.coordinates.east_lon(bins.columns.to_numpy()), values={"": bins.where(bins < 9999).to_numpy()})
+    return read
+
+
 # ----------------------------------------------------------------------------- elevation models
 
 def etopo_tiles(dataset, body):
@@ -123,15 +246,120 @@ def lola_grid(dataset, body):
     return Dem(read_rows=read_rows, row_lat=moon.lat.values, col_lon=body.coordinates.east_lon(moon.lon.values))
 
 
-def mola_mosaic(dataset, body):
-    """MOLA 463 m mosaic: equirectangular, 180 west to 180 east."""
+def global_mosaic(dataset, body):
+    """A global elevation model as one GeoTIFF from 180 west to 180 east with the north pole at the top (the USGS mosaics of the Moon and Mars): pixels in degrees, or in metres on an equirectangular map. The file's own scale is applied: the 118 m LOLA model stores half metres."""
     src = rasterio.open(dataset.on_disk()[0])
+    scale, offset = src.scales[0], src.offsets[0]
 
     def read_rows(top, bottom):
-        return src.read(1, window=Window(0, top, src.width, bottom - top), masked=True).astype("float64").filled(np.nan)
+        return src.read(1, window=Window(0, top, src.width, bottom - top), masked=True).astype("float64").filled(np.nan) * scale + offset
 
-    pixel_deg = 360 / src.width
+    pixel_deg = src.res[0] if src.crs.is_geographic else 360 / src.width
     return Dem(read_rows=read_rows, row_lat=90 - pixel_deg * (np.arange(src.height) + 0.5), col_lon=body.coordinates.east_lon(-180 + pixel_deg * (np.arange(src.width) + 0.5)))
+
+
+# ----------------------------------------------------------------------------- large rasters
+
+def raster(file="*.tif", nodata=None, scale=None, offset=None, band=1):
+    """Reader for GeoTIFFs of any size and map projection, read a strip at a time: the files of the download matching file (also inside its unzipped folders).
+
+    One file with rows of latitude and columns of longitude (in degrees, or in metres on a cylindrical map such as the USGS mosaics) is read as it is, wherever it starts and whichever way longitude is counted. A file on another projection (polar stereographic, Homolosine) is first put on a lat/lon grid of about its own pixel size, each pixel taking the value of the nearest one, and several files are put on one such grid together, the first with a value winning.
+    nodata is a value that means no data besides what the file itself marks; scale and offset turn stored values into the unit (the file's own when not given).
+    """
+    def read(dataset, body):
+        sources = [rasterio.open(path) for path in sorted(dataset.path.rglob(file))]
+        if not sources:
+            raise FileNotFoundError(f"no {file} in {dataset.path}")
+
+        def values(stored, src):
+            out = stored.astype("float64").filled(np.nan)
+            if nodata is not None:
+                out[out == nodata] = np.nan
+            return out * (src.scales[band - 1] if scale is None else scale) + (src.offsets[band - 1] if offset is None else offset)
+
+        src = sources[0]
+        if src.crs is None:
+            raise ValueError(f"{src.name} says nothing about its map projection, so its layout has to be written into a reader of its own")
+        crs = CRS.from_wkt(src.crs.to_wkt())
+        cylindrical = crs.is_geographic or "cylindrical" in crs.coordinate_operation.method_name.lower() and "transverse" not in crs.coordinate_operation.method_name.lower()
+        if len(sources) == 1 and cylindrical:
+            x = src.transform.c + src.transform.a * (np.arange(src.width) + 0.5)
+            y = src.transform.f + src.transform.e * (np.arange(src.height) + 0.5)
+            if not crs.is_geographic:
+                to_degrees = Transformer.from_crs(crs, crs.geodetic_crs, always_xy=True)
+                x, y = to_degrees.transform(x, np.full_like(x, y[len(y) // 2]))[0], to_degrees.transform(np.full_like(y, x[len(x) // 2]), y)[1]
+            if y[0] < y[-1]:                # rows from the south: hand them over north first
+                return Raster(read_rows=lambda top, bottom: values(src.read(band, window=Window(0, src.height - bottom, src.width, bottom - top), masked=True), src)[::-1], row_lat=y[::-1], col_lon=body.coordinates.east_lon(x))
+            return Raster(read_rows=lambda top, bottom: values(src.read(band, window=Window(0, top, src.width, bottom - top), masked=True), src), row_lat=y, col_lon=body.coordinates.east_lon(x))
+
+        degrees = rasterio.crs.CRS.from_wkt(crs.geodetic_crs.to_wkt())
+        finest = min(calculate_default_transform(each.crs, degrees, each.width, each.height, *each.bounds)[0].a for each in sources)
+        cols = min(43200, 2 * round(180 / finest))          # no finer than 30 arc-seconds: enough for cells of tens of km
+        pixel = 360 / cols
+        warped = [WarpedVRT(each, crs=degrees, transform=from_origin(-180, 90, pixel, pixel), width=cols, height=cols // 2, resampling=Resampling.nearest) for each in sources]
+
+        def read_rows(top, bottom):
+            out = np.full((bottom - top, cols), np.nan)
+            for vrt, each in zip(warped, sources):
+                found = values(vrt.read(band, window=Window(0, top, cols, bottom - top), masked=True), each)
+                out = np.where(np.isnan(out), found, out)
+            return out
+
+        return Raster(read_rows=read_rows, row_lat=90 - pixel * (np.arange(cols // 2) + 0.5), col_lon=-180 + pixel * (np.arange(cols) + 0.5))
+    return read
+
+
+def black_marble(layer="NearNadir_Composite_Snow_Free"):
+    """Reader for NASA Black Marble yearly night lights (VNP46A4) in nW/cm2/sr: HDF5 tiles of 10 by 10 degrees and 2400 pixels a side, named h<column from 180 west>v<row from 90 north>, stitched as they are read. Tiles of open sea do not exist and read as no data. layer is one of the product's composites: near-nadir, off-nadir or all angles, each with or without snow-covered nights."""
+    def read(dataset, body):
+        import netCDF4
+        tiles = {(int(v), int(h)): path for path in dataset.on_disk() for h, v in re.findall(r"\.h(\d\d)v(\d\d)\.", path.name)}
+        size, opened = 2400, {}
+
+        def tile(key):
+            if key not in opened:
+                opened[key] = netCDF4.Dataset(tiles[key])
+            return opened[key]["HDFEOS/GRIDS/VIIRS_Grid_DNB_2d/Data Fields"][layer]
+
+        def read_rows(top, bottom):
+            out = np.full((bottom - top, 36 * size), np.nan)
+            for row in range(top // size, (bottom - 1) // size + 1):
+                start, stop = max(top, row * size), min(bottom, (row + 1) * size)
+                for col in range(36):
+                    if (row, col) in tiles:
+                        out[start - top:stop - top, col * size:(col + 1) * size] = np.ma.filled(tile((row, col))[start - row * size:stop - row * size, :].astype("float64"), np.nan)
+            return out
+
+        pixel = 10 / size
+        return Raster(read_rows=read_rows, row_lat=90 - pixel * (np.arange(18 * size) + 0.5), col_lon=-180 + pixel * (np.arange(36 * size) + 0.5))
+    return read
+
+
+# ----------------------------------------------------------------------------- outlines
+
+def polygons(file="*.shp", layer="", pixels=7200, whole=False):
+    """Reader for the share of the ground (%) inside the polygons of a vector file (a shapefile, or a layer of a geodatabase whose name contains layer): the polygons are drawn in the file's own map projection on a canvas of at most pixels a side, 100 inside and 0 outside, so outlines around a pole or across 180 degrees keep their shape. Ground beyond the box around all the outlines has no value, unless whole says the file covers the whole body (in degrees): then it is 0 there."""
+    def read(dataset, body):
+        path = next(iter(sorted(dataset.path.rglob(file))), None)
+        if path is None:
+            raise FileNotFoundError(f"no {file} in {dataset.path}")
+        name = next(name for name, kind in pyogrio.list_layers(path) if layer.lower() in name.lower() and kind and "Polygon" in kind)
+        info = pyogrio.read_info(path, layer=name, force_total_bounds=True)
+        west, south, east, north = info["total_bounds"]
+        if whole:
+            west, south, east, north = (0, -90, 360, 90) if east > 180 else (-180, -90, 180, 90)
+        size = max(east - west, north - south) / pixels
+        canvas = np.zeros((int(np.ceil((north - south) / size)), int(np.ceil((east - west) / size))), dtype="uint8")
+        for start in range(0, info["features"], 20000):         # a part at a time: the largest files hold hundreds of thousands of outlines
+            shapes = pyogrio.read_dataframe(path, layer=name, columns=[], skip_features=start, max_features=20000).geometry
+            rasterize([(shape, 100) for shape in shapes if shape is not None and not shape.is_empty], out=canvas, transform=from_origin(west, north, size, size))
+        x, y = west + size * (np.arange(canvas.shape[1]) + 0.5), north - size * (np.arange(canvas.shape[0]) + 0.5)
+        crs = CRS.from_user_input(info["crs"])
+        if crs.is_geographic:
+            return Field(lat=y, lon=body.coordinates.east_lon(x), values={"": canvas.astype("float64")})
+        lon, lat = Transformer.from_crs(crs, crs.geodetic_crs, always_xy=True).transform(*np.meshgrid(x, y))
+        return Field(lat=lat, lon=body.coordinates.east_lon(lon), values={"": canvas.astype("float64")})
+    return read
 
 
 # ----------------------------------------------------------------------------- positions of things
@@ -162,3 +390,24 @@ def lroc_pits(dataset, body):
     """LROC Lunar Pit Atlas table as saved by the download (Lat., Long. and the pits' sizes)."""
     pits = pd.read_csv(dataset.on_disk()[0]).rename(columns={"Lat.": "lat", "Long.": "lon"}).dropna(subset=["lat", "lon"])
     return pits.assign(lon=body.coordinates.east_lon(pits.lon))
+
+
+def robbins_moon_craters(dataset, body):
+    """Robbins 2018 lunar craters of 1 km and larger, from the table inside the unzipped bundle (LAT_CIRC_IMG, LON_CIRC_IMG from 0 to 360 east, DIAM_CIRC_IMG in km)."""
+    craters = pd.read_csv(next(dataset.path.rglob("lunar_crater_database_robbins_2018.csv")), usecols=["LAT_CIRC_IMG", "LON_CIRC_IMG", "DIAM_CIRC_IMG"])
+    return pd.DataFrame({"lat": craters.LAT_CIRC_IMG, "lon": body.coordinates.east_lon(craters.LON_CIRC_IMG), "diameter_km": craters.DIAM_CIRC_IMG})
+
+
+def mars_cave_candidates(dataset, body):
+    """Mars Global Cave Candidate Catalog (Cushing 2016), from the table inside the unzipped archive. Columns are taken by position, in the order its label gives (ID, longitude from 0 to 360 east, latitude, type code, priority, diameter, depth, comment): the table's own header row names them in a different order."""
+    caves = pd.read_csv(next(dataset.path.rglob("Mars_Cave_Catalog.csv")), skiprows=1, header=None, names=["id", "lon", "lat", "type", "priority", "apc_diameter", "apc_depth", "comment"])
+    return caves.assign(lon=body.coordinates.east_lon(caves.lon))
+
+
+def vector_points(file="*.shp", every=0.0):
+    """Reader for the positions in a vector file in degrees: its points, or for lines the points along them, no further apart than every degrees (lines drawn with long straight pieces would otherwise look further away than they are)."""
+    def read(dataset, body):
+        shapes = pyogrio.read_dataframe(next(iter(sorted(dataset.path.rglob(file)))), columns=[]).geometry
+        places = shapely.get_coordinates(shapes.segmentize(every).values if every else shapes.values)
+        return pd.DataFrame({"lat": places[:, 1], "lon": body.coordinates.east_lon(places[:, 0])})
+    return read

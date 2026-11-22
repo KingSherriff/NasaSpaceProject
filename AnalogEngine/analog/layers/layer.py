@@ -4,8 +4,8 @@ Statistics are the user's choice: every function precomputes the standard set fo
 """
 from typing import Callable
 from dataclasses import dataclass
-from .readers import Dem
-from .methods import terrain, finish, field_stats, point_stats
+from .readers import Dem, Raster
+from .methods import terrain, finish, field_stats, raster_stats, point_stats
 from ..download import DATASETS
 
 
@@ -69,6 +69,8 @@ class Function:
             if source.dataset not in passes:
                 passes[source.dataset] = terrain(data, body)
             return finish(passes[source.dataset][source.derive or "elevation"], self.stats)
+        if isinstance(data, Raster):
+            return raster_stats(data, body, self.stats)
         if self.values == "points":
             return point_stats(data, body, self.stats)
         return field_stats(data, body, self.stats)

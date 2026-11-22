@@ -1,6 +1,7 @@
 """How values become statistics per cell of a body's grid. Methods know grids and nothing about files or layers: readers (readers.py) hand them values with positions.
 
     field_stats   measured values (a Field) → statistics of the values in each cell, for each statistic over time the data has
+    raster_stats  a raster read a strip at a time (a Raster) → the same statistics, a row of cells at a time
     point_stats   positions of things → km from each cell's center to the nearest one, and how many are in each cell
     terrain       an elevation model (a Dem) → statistics of elevation, slope and roughness in each cell, worked out at full resolution
 """
@@ -49,11 +50,28 @@ def pixel_rows(grid, row_lat):
 def summarize(grid, values, lat, lon, stats):
     """Statistics per cell of the values whose positions fall in it (see Pixels.summarize).
 
-    For a lat/lon raster, lat and lon are one per row (north first) and one per column, and the raster is worked a row of cells at a time. Otherwise they give the position of every value: a projected raster or a list of points.
+    For a lat/lon raster, lat and lon are one per row (north first) and one per column, and the raster is worked a row of cells at a time. Otherwise they give the position of every value: a projected raster or a list of points. A lat/lon raster with pixels larger than the cells is spread instead (see spread), since most cells would hold no pixel center.
     """
     if np.ndim(values) == 2 and np.ndim(lat) == 1:
+        if max(spacing(lat), spacing(lon)) > grid.cell_deg:
+            return spread(grid, values, lat, lon, stats)
         return pd.concat([Pixels(grid, lat[first:end, None], lon[None, :]).summarize(values[first:end], stats) for _, first, end in pixel_rows(grid, lat)])
     return Pixels(grid, lat, lon).summarize(values, stats)
+
+
+def spacing(positions):
+    """Degrees between the neighbouring rows or columns of a lat/lon raster."""
+    return float(np.median(np.abs(np.diff(positions))))
+
+
+def spread(grid, values, lat, lon, stats):
+    """A lat/lon raster with pixels larger than the cells: every cell gets the value of the pixel its center falls in, unchanged, as each of stats (one value has no spread within a cell). NaN where the center is in no pixel."""
+    cell_lat, cell_lon = grid.centers(np.arange(0, grid.size, grid.ncols))[0], grid.centers(np.arange(grid.ncols))[1]
+    lat_gap, lon_gap = np.abs(cell_lat[:, None] - lat[None, :]), np.abs((cell_lon[:, None] - lon[None, :] + 180) % 360 - 180)
+    found = np.asarray(values, dtype="float64")[lat_gap.argmin(axis=1)][:, lon_gap.argmin(axis=1)]
+    found[lat_gap.min(axis=1) > spacing(lat) * 0.5001] = np.nan
+    found[:, lon_gap.min(axis=1) > spacing(lon) * 0.5001] = np.nan
+    return pd.DataFrame({stat: found.ravel() for stat in stats}, index=pd.Index(np.arange(grid.size), name="cell_id"))
 
 
 class Pixels:
@@ -100,6 +118,18 @@ def field_stats(field, body, stats):
         table = finish(summarize(body.grid, values, field.lat, field.lon, base(stats)), stats)
         tables.append(table.add_prefix(f"{time}_") if time else table)
     return pd.concat(tables, axis=1)
+
+
+def raster_stats(raster, body, stats):
+    """Statistics per cell of a raster that is read a strip of rows at a time: each row of cells from the pixel rows whose centers fall in it. A raster with pixels larger than the cells is small, so it is read whole and spread (see spread)."""
+    grid = body.grid
+    if max(spacing(raster.row_lat), spacing(raster.col_lon)) > grid.cell_deg:
+        return finish(summarize(grid, raster.read_rows(0, len(raster.row_lat)), raster.row_lat, raster.col_lon, base(stats)), stats)
+    rows = []
+    for row, first, end in pixel_rows(grid, raster.row_lat):
+        rows.append(Pixels(grid, raster.row_lat[first:end, None], raster.col_lon[None, :]).summarize(raster.read_rows(first, end), base(stats)))
+        print(f"  {row + 1} of {grid.nrows} rows of cells", end="\r")
+    return finish(pd.concat(rows), stats)
 
 
 # ----------------------------------------------------------------------------- positions of things

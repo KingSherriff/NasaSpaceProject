@@ -1,7 +1,6 @@
-"""Running downloads: one dataset, several in order, or from the command line. The datasets are in definitions/, the way their files are fetched in dataset.py.
+"""Running downloads: one dataset, several in order, from the command line or from the app's Data page (through analog.engine.serve). The datasets are in definitions/, the way their files are fetched in dataset.py.
 
 Run from AnalogEngine/:
-    python -m analog.download.download_ui                            pick datasets in a web page
     python -m analog.download.downloads                              list datasets and what is on disk
     python -m analog.download.downloads etopo moon_lola mars_mola    download those
     python -m analog.download.downloads --recommended                download the recommended set
@@ -40,7 +39,7 @@ def run(ids, report=say, on_status=print):
 
 
 def listing():
-    """Every dataset as a plain dict for the web page, in group order, with how many of its files are on disk."""
+    """Every dataset as a plain dict for the app's Data page, in group order, with how many of its files are on disk."""
     return [dict(id=d.id, group=group, body=BODIES[d.body].name, name=d.name, source=d.source, page=d.page, about=d.about, mb=d.mb, recommended=d.recommended, login=isinstance(d.files, Earthdata), have=d.have(), count=d.files.count) for group, datasets in GROUPS.items() for d in datasets]
 
 

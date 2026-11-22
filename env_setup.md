@@ -14,4 +14,5 @@ python -c "from osgeo import gdal; print(gdal.__version__, gdal.GetDriverByName(
 
 # Start development
 mamba activate spaceapps
-jupyter lab
+cd AnalogEngine
+python -m analog.engine

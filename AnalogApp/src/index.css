@@ -2,8 +2,11 @@
 @theme { --font-sans:"IBM Plex Sans",system-ui,sans-serif; --font-mono:"IBM Plex Mono",ui-monospace,monospace;
  --color-moon:#f0a500; --color-mars:#c1440e; --color-both:#7b3fa0; --color-ink:#0a0d14; --color-panel:#0f141d; --color-line:#222b3a; --color-mute:#8a95a8; --color-signal:#5eead4; }
 html,body,#root{height:100%;margin:0;background:#070a10;color:#d7dde8;font-family:var(--font-sans)}
+*{scrollbar-color:#2b3648 transparent;scrollbar-width:thin}
+select,option,optgroup{background:#0a0d14;color:#d7dde8}
 .maplibregl-ctrl-group{background:#0f141d!important;border:1px solid #222b3a}
 .maplibregl-ctrl-group button .maplibregl-ctrl-icon{filter:invert(1) opacity(.8)}
+[data-hidden=true] .maplibregl-control-container{display:none} /* the compact attribution sets visibility:visible, which would show through a hidden map */
 .dual{position:relative;height:20px}
 .dual::before{content:"";position:absolute;left:0;right:0;top:9px;height:2px;background:#222b3a}
 .dual .track{position:absolute;top:9px;height:2px;background:#5eead4}

@@ -1,4 +1,4 @@
-"""Reading a body's table by meaning, for the parts that use it (filters, compare, scoring). They name what they use as layer.function.statistic, such as terrain.slope.p90, or with a statistic over time first, temperature.air.max.p90 (the warmest month's maximum, p90 within the cell). They never name a source.
+"""Reading a body's table by meaning, for the parts that use it (filters, compare, experiments). They name what they use as layer.function.statistic, such as terrain.slope.p90, or with a statistic over time first, temperature.air.max.p90 (the warmest month's maximum, p90 within the cell). They never name a source.
 
 A feature whose function had no source when the table was built has no column; values() then gives None and the caller says so instead of failing.
 """

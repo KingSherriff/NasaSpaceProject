@@ -1,0 +1,22 @@
+# Rover testing: ground a rover can drive that is like the target body's. Every number is a starting point from the hackathon notebooks: assume it is wrong until checked.
+# The keys are explained in analog/experiments.py, the factors in ../factors.toml.
+
+name = "Rover testing"
+about = "Ground a rover can drive that is like the target body's. The terrain filters (slope and roughness) stand for ground a rover can drive. Every number is a starting point from the hackathon notebooks: assume it is wrong until checked."
+search = ["earth", "moon", "mars"]              # bodies whose cells are scored, each as an analog of the other bodies
+margin = 0.03                                   # the two best scores closer than this: label both
+rank_among = ["land"]                           # percentile ranks are among the scored body's cells passing these of its filters (a body without them: all its cells)
+exclude = ["land", "land cover", "terrain"]     # terrain: a rover can drive it (the slope and roughness filters)
+require = [
+    {factor = "bare", min = 50},
+]
+prefer = [
+    {target = "moon", factor = "terrain_like_target", level = 0.90, weight = 3, on = true},
+    {target = "moon", factor = "dry", level = 0.20, weight = 1, on = true},
+    {target = "moon", factor = "bare", level = 1.0, weight = 1, on = true},
+    {target = "mars", factor = "terrain_like_target", level = 0.90, weight = 3, on = true},
+    {target = "mars", factor = "dry", level = 0.10, weight = 2, on = true},
+    {target = "mars", factor = "bare", level = 1.0, weight = 1, on = true},
+    {target = "mars", factor = "cold", level = 0.40, weight = 1, on = true},
+]
+check_sites = ["Atacama (Yungay), Chile", "MDRS, Utah", "Ramon Crater (D-MARS), Negev", "Erfoud (Ibn Battuta), Morocco"]

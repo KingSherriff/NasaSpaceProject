@@ -3,6 +3,8 @@
 Analog, NASA Space Apps 2026 (Edmonton). This is a **prototype built in a short hackathon window**.
 Parameter choices below are informed assumptions, not fully literature-validated values. Where a choice is a judgement call, we say so.
 
+**This describes the hackathon's notebook pipeline (November 15, 2026).** The notebooks and their exports have since been replaced by the engine (`AnalogEngine/analog/`, see the README) and are in the git history only. The datasets, licences and the reasoning behind each threshold still apply; the values themselves now live in `AnalogEngine/settings/default/`.
+
 ---
 
 ## 1. Datasets used

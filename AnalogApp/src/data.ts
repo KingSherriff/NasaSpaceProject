@@ -1,65 +1,54 @@
-export type AppKey = 'spacewalk' | 'rover' | 'craters' | 'cave';
-export const APPS: { key: AppKey; name: string; tip: string }[] = [
-  { key: 'spacewalk', name: 'Spacewalk (EVA)', tip: 'Walkable, stable ground for suited work' },
-  { key: 'rover', name: 'Rover testing', tip: 'Open terrain for wheeled vehicles' },
-  { key: 'craters', name: 'Craters', tip: 'Impact craters and ejecta terrain' },
-  { key: 'cave', name: 'Cave exploration', tip: 'Lava tubes near basaltic volcanoes' },
-];
-export const LABEL_TEXT = ['Not a site', 'Moon', 'Mars', 'Both'];
-export interface Meta {
-  n_cells: number; mocked: string[]; label_codes: Record<string, string>;
-  ranges: { temp: [number, number]; elevation: [number, number] }; units: Record<string, string>;
+// The app's data, written by the engine's last step (python -m analog.engine app): public/data/analog.json says what there is,
+// and one <body>.json.gz per body holds its columns, one value per cell of the body's grid in cell_id order (row * ncols + col, row 0 at the north pole).
+export interface Feature { key: string; feature: string; name: string; unit: string; digits: number }
+export interface BodyInfo { id: string; name: string; nrows: number; ncols: number; cell_deg: number; cell_km: number; others: string[]; sources: Record<string, string> }
+export interface Rule { id: string; feature: string; name: string; min: number | null; max: number | null; on: boolean; group: string; note: string }
+export interface Experiment { id: string; name: string; about: string; search: string[]; targets: string[]; no_data: Record<string, string[]> }
+export interface Comparison { id: string; name: string; bodies: string[]; features: Feature[] }
+export interface Match { rank: number; cell: number; similarity: number; dz: (number | null)[] }
+export interface Site { body: string; name: string; lat: number; lon: number; cell: number; source: string; note: string; matches: Record<string, Record<string, Match[]>> }
+export interface Index { format: string; settings: string; made: string; exported: string; note: string; bodies: BodyInfo[]; measurements: Feature[]; comparisons: Comparison[]; filters: Record<string, Rule[]>; experiments: Experiment[]; sites: Site[] }
+export type Col = (number | null)[];
+export interface Body extends BodyInfo { columns: Record<string, Col> }
+export interface Data { index: Index; bodies: Record<string, Body> }
+
+const FORMAT = 'analog app 2';
+const get = async (url: string) => { const r = await fetch(url, { cache: 'no-cache' }); /* the engine writes these files again on every run */ if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`); return r; };
+async function unpack(r: Response) {
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return JSON.parse(new TextDecoder().decode(bytes)); // already unpacked by the server (Content-Encoding: gzip)
+  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
 }
-export interface AppData { label: Uint8Array; quality: Float32Array; scoreMoon: Float32Array; scoreMars: Float32Array }
-export interface Dataset {
-  meta: Meta; n: number; id: Int32Array; lat: Float32Array; lon: Float32Array;
-  temp: Float32Array; elev: Float32Array; byCellId: Int32Array; apps: Record<AppKey, AppData>;
+export async function loadData(base: string): Promise<Data> {
+  const index = (await (await get(`${base}analog.json`)).json()) as Index;
+  if (index.format !== FORMAT) throw new Error(`analog.json is "${index.format}", this app reads "${FORMAT}": run python -m analog.engine app again`);
+  const bodies = await Promise.all(index.bodies.map(async (b) => [b.id, { ...b, columns: (await unpack(await get(`${base}${b.id}.json.gz`))).columns }] as const));
+  return { index, bodies: Object.fromEntries(bodies) };
 }
-export async function loadData(url: string): Promise<Dataset> {
-  const j = await (await fetch(url)).json();
-  const n: number = j.meta.n_cells;
-  const byCellId = new Int32Array(720 * 360).fill(-1);
-  const id = Int32Array.from(j.cell_id as number[]);
-  for (let i = 0; i < n; i++) byCellId[id[i]] = i;
-  const apps = {} as Record<AppKey, AppData>;
-  for (const { key } of APPS) {
-    const a = j.apps[key];
-    apps[key] = { label: Uint8Array.from(a.label), quality: Float32Array.from(a.quality),
-      scoreMoon: Float32Array.from(a.score_moon), scoreMars: Float32Array.from(a.score_mars) };
-  }
-  return { meta: j.meta, n, id, byCellId, apps, lat: Float32Array.from(j.lat), lon: Float32Array.from(j.lon),
-    temp: Float32Array.from(j.temp), elev: Float32Array.from(j.elevation) };
-}
+
+// Cells of a body's grid
+export const cellLat = (b: BodyInfo, id: number) => 90 - (Math.floor(id / b.ncols) + 0.5) * b.cell_deg;
+export const cellLon = (b: BodyInfo, id: number) => -180 + ((id % b.ncols) + 0.5) * b.cell_deg;
+export const cellAt = (b: BodyInfo, lat: number, lon: number) => {
+  const row = Math.min(b.nrows - 1, Math.floor((90 - lat) / b.cell_deg)), col = Math.min(b.ncols - 1, Math.floor((((lon + 180) % 360) + 360) % 360 / b.cell_deg));
+  return row < 0 ? -1 : row * b.ncols + col;
+};
+export const value = (b: Body, key: string, cell: number) => b.columns[key]?.[cell] ?? null;
+export const has = (b: Body, key: string) => key in b.columns;
+
+// Colours and labels. A label is a set of bits, bit k for the k-th of the body's others; every bit = both.
+export const BODY_COLOR: Record<string, string> = { earth: '#5eead4', moon: '#f0a500', mars: '#c1440e' };
+export const BOTH_COLOR = '#7b3fa0', NONE_COLOR = '#9fb0c8';
+export const colorOf = (body: string) => BODY_COLOR[body] ?? NONE_COLOR;
+export const inkOn = (body: string) => (body === 'mars' ? '#fff' : '#0a0d14');
+export const allBits = (b: BodyInfo) => (1 << b.others.length) - 1;
+export const labelBody = (b: BodyInfo, label: number) => (label === 0 ? '' : label === allBits(b) && b.others.length > 1 ? 'both' : b.others[Math.log2(label & -label)]);
+export const labelColor = (b: BodyInfo, label: number) => { const t = labelBody(b, label); return t === '' ? NONE_COLOR : t === 'both' ? BOTH_COLOR : colorOf(t); };
+export const nameOf = (d: Data, body: string) => d.bodies[body]?.name ?? body;
+export const labelText = (d: Data, b: BodyInfo, label: number) => { const t = labelBody(b, label); return t === '' ? 'Not a site' : t === 'both' ? 'Both' : nameOf(d, t); };
+
 export const fmtLat = (v: number) => `${Math.abs(v).toFixed(2)}°${v >= 0 ? 'N' : 'S'}`;
 export const fmtLon = (v: number) => `${Math.abs(v).toFixed(2)}°${v >= 0 ? 'E' : 'W'}`;
-
-// ---- Moon / Earth / Mars terrain comparison (public/data/compare.json, built by scripts/export_compare.mjs) ----
-export type Body = 'moon' | 'mars';
-export const BODY_NAME: Record<Body, string> = { moon: 'Moon', mars: 'Mars' };
-export const BODY_COLOR: Record<Body, string> = { moon: '#f0a500', mars: '#c1440e' };
-export interface Feature { key: string; label: string; unit: string; digits: number }
-type Col = (number | null)[];
-// Whole Moon / Mars grid. Columns are indexed by cell_id = row * ncols + col; lats/lons hold the cell centres per row/column.
-export type BodyCells = { nrows: number; ncols: number; lats: number[]; lons: number[]; earth_match: number[]; earth_sim: Col } & Record<string, Col | number[] | number>;
-export const bodyLat = (g: BodyCells, id: number) => g.lats[Math.floor(id / g.ncols)];
-export const bodyLon = (g: BodyCells, id: number) => g.lons[id % g.ncols];
-export const bodyVal = (g: BodyCells, key: string, id: number) => (g[key] as Col)[id];
-const nearest = (a: number[], v: number, wrap = false) => { let best = 0, d = Infinity;
-  for (let k = 0; k < a.length; k++) { let e = Math.abs(a[k] - v); if (wrap && e > 180) e = 360 - e; if (e < d) { d = e; best = k; } } return best; };
-export const bodyCellAt = (g: BodyCells, lat: number, lon: number) => nearest(g.lats, lat) * g.ncols + nearest(g.lons, lon, true);
-export interface SiteMatch { rank: number; cell_id: number; similarity: number; distance: number; dz: (number | null)[] }
-export interface Site { body: Body; name: string; lat: number; lon: number; polar: boolean; cell: number; values: (number | null)[]; matches: SiteMatch[] }
-export interface Compare {
-  meta: { features: Feature[]; n_earth: number; n_earth_matched: number };
-  earth: Record<string, Col>; // same order as the Dataset arrays
-  moon: BodyCells; mars: BodyCells; sites: Site[];
-}
-export async function loadCompare(url: string, ds: Dataset): Promise<Compare> {
-  const r = await fetch(url);
-  if (!r.ok) throw new Error(`HTTP ${r.status}`);
-  const c = (await r.json()) as Compare;
-  if (!c.moon?.lats || !c.mars?.lats) throw new Error('compare.json is from an older export; run npm run export:compare again');
-  if (c.meta.n_earth !== ds.n) throw new Error('compare.json was built from a different frontend_cells.json; run npm run export:compare again');
-  return c;
-}
-export const fmtVal = (v: number | null | undefined, f: Feature) => (v == null ? 'n/a' : `${v.toFixed(f.digits)}${f.unit === '°' ? '°' : f.unit ? ` ${f.unit}` : ''}`);
+const UNIT: Record<string, string> = { degrees: '°', C: ' °C', '%': ' %' };
+export const fmtVal = (v: number | null | undefined, f: Feature) => (v == null ? 'n/a' : `${v.toFixed(f.digits)}${UNIT[f.unit] ?? (f.unit ? ` ${f.unit}` : '')}`);
+export const fmtRule = (r: Rule) => (r.min != null && r.max != null ? `${r.min} to ${r.max}` : r.min != null ? `at least ${r.min}` : `at most ${r.max}`);

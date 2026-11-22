@@ -1,0 +1,24 @@
+# Spacewalk (EVA): open ground walkable in a suit. Every number is a starting point from the hackathon notebooks: assume it is wrong until checked.
+# The keys are explained in analog/experiments.py, the factors in ../factors.toml.
+
+name = "Spacewalk"
+about = "Open ground walkable in a suit. The slope filter stands for walkable. Every number is a starting point from the hackathon notebooks: assume it is wrong until checked."
+search = ["earth", "moon", "mars"]              # bodies whose cells are scored, each as an analog of the other bodies
+margin = 0.03                                   # the two best scores closer than this: label both
+rank_among = ["land"]                           # percentile ranks are among the scored body's cells passing these of its filters (a body without them: all its cells)
+exclude = ["land", "land cover", "slope"]       # slope: walkable in a suit
+require = [
+    {factor = "bare", min = 30},
+]
+prefer = [
+    {target = "moon", factor = "temperature_swing", level = 0.90, weight = 2, on = true},
+    {target = "moon", factor = "dry", level = 0.20, weight = 1, on = true},
+    {target = "moon", factor = "bare", level = 1.0, weight = 1, on = true},
+    {target = "moon", factor = "high", level = 0.80, weight = 1, on = true},
+    {target = "mars", factor = "cold", level = 0.40, weight = 1, on = true},
+    {target = "mars", factor = "high", level = 0.80, weight = 1.5, on = true},
+    {target = "mars", factor = "dry", level = 0.10, weight = 2, on = true},
+    {target = "mars", factor = "bare", level = 1.0, weight = 1, on = true},
+    {target = "mars", factor = "temperature_swing", level = 0.70, weight = 0.5, on = true},
+]
+check_sites = ["Mauna Kea, Hawaii", "Black Point Lava Flow, Arizona", "Qaidam Basin, China"]

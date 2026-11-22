@@ -3,6 +3,7 @@
     dataset.py       the standard every definition is written in (Dataset and the ways its files are fetched)
     queries.py       files built from web service queries
     downloads.py     running downloads, and the command line
-    download_ui.py   the download page
+
+The page for picking datasets is the app's Data page, which reaches downloads.py through the engine's server (analog.engine.serve).
 """
 from .definitions import GROUPS, DATASETS
