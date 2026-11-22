@@ -3,7 +3,8 @@
 export interface Feature { key: string; feature: string; name: string; unit: string; digits: number }
 export interface BodyInfo { id: string; name: string; nrows: number; ncols: number; cell_deg: number; cell_km: number; others: string[]; sources: Record<string, string> }
 export interface Rule { id: string; feature: string; name: string; min: number | null; max: number | null; on: boolean; group: string; note: string }
-export interface Experiment { id: string; name: string; about: string; search: string[]; targets: string[]; no_data: Record<string, string[]> }
+export interface ScoreLine { target: string; factor: string; feature: string; weight: number; level: number | null; measured: number | null } // one preference: its weight and the level it came to for a body's cells
+export interface Experiment { id: string; name: string; about: string; search: string[]; targets: string[]; no_data: Record<string, string[]>; combine: string; require: { factor: string; target: string; min: number | null; max: number | null }[]; lines: Record<string, ScoreLine[]> }
 export interface Comparison { id: string; name: string; bodies: string[]; features: Feature[] }
 export interface Match { rank: number; cell: number; similarity: number; dz: (number | null)[] }
 export interface Site { body: string; name: string; lat: number; lon: number; cell: number; source: string; note: string; matches: Record<string, Record<string, Match[]>> }

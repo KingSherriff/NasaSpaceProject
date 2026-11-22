@@ -10,11 +10,11 @@ export interface Measurement { id: string; layer: string; name: string; sources:
 export interface Factor { id: string; feature: string; read: string; better: string; near?: number; far?: number; note?: string }
 export interface FactorInfo extends Factor { bodies: string[]; used_by: string[] }
 export interface Line { target?: string; factor: string; min?: number; max?: number; level?: number; value?: number; source?: string; target_cells?: string; target_site?: string; weight?: number; on?: boolean; note?: string }
-export interface Contents { name: string; about?: string; search: string[]; margin: number; rank_among?: string[]; exclude?: string[]; require?: Line[]; prefer: Line[]; check_sites?: string[] }
+export interface Contents { name: string; about?: string; search: string[]; combine?: string; margin: number; rank_among?: string[]; exclude?: string[]; require?: Line[]; prefer: Line[]; check_sites?: string[] }
 export interface Last { cells: Record<string, Record<string, number>>; no_data: Record<string, string[]>; levels: Record<string, { target: string; factor: string; feature: string; level: number | null; measured: number | null }[]>; sites: Record<string, { site: string; label: string; quality: number | null; above: number | null }[]> }
 export interface Defined { id: string; contents: Contents; error: string; changed: boolean; last: Last | null }
 export interface FilterLine { body: string; id: string; feature: string; min?: number; max?: number; on: boolean; group?: string; note?: string }
-export interface Listing { settings: string; bodies: { id: string; name: string }[]; measurements: Measurement[]; comparisons: { id: string; bodies: string[]; columns: string[] }[]; factors: FactorInfo[]; experiments: Defined[]; filters: Record<string, FilterLine[]>; sites: Record<string, string[]>; reads: string[]; better: string[]; cell_statistics: string[] }
+export interface Listing { settings: string; bodies: { id: string; name: string }[]; measurements: Measurement[]; comparisons: { id: string; bodies: string[]; columns: string[] }[]; factors: FactorInfo[]; experiments: Defined[]; filters: Record<string, FilterLine[]>; sites: Record<string, string[]>; reads: string[]; better: string[]; combines: string[]; cell_statistics: string[] }
 
 export class Offline extends Error {}
 // An answer of the server; Offline when there is none (not running, or the app is hosted without it), an Error with the server's words when it refuses.

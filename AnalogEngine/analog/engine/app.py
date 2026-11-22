@@ -9,6 +9,8 @@ Columns are named as in the results tables:
     compare_<comparison>_<other>_like, _match, _match_similarity     _match is a cell_id on the other body
     experiment_<experiment>_label                                    0 = not a site, otherwise bit k for the k-th of the body's others (all bits: both)
     experiment_<experiment>_quality, _score_<other>
+    experiment_<experiment>_pass_exclude, _meet_<factor>             the steps before the score, 1 or 0 for every cell
+    experiment_<experiment>_read_<other>_<factor>, _part_<other>_<factor>   each preference as read and its difference from the level, for the experiment's sites (the results tables have them for every cell)
 """
 import json
 import gzip
@@ -73,6 +75,12 @@ def body_columns(body, table, made, shown):
             for other in others:
                 if f"{prefix}_score_{other}" in table:
                     columns[f"{prefix}_score_{other}"] = listed(table[f"{prefix}_score_{other}"], 2)
+            site = table[f"{prefix}_label"].fillna("") != ""
+            for name in table.columns:
+                if name.startswith((f"{prefix}_pass_", f"{prefix}_meet_")):
+                    columns[name] = listed(table[name].astype("float64"))
+                elif name.startswith((f"{prefix}_read_", f"{prefix}_part_")):
+                    columns[name] = listed(table[name].where(site), 3)
     return columns
 
 
@@ -102,7 +110,7 @@ def export(settings, to=None):
     shown = measurements + [feature for comparison in comparisons for feature in comparison["features"]]
     index = {"format": FORMAT, "settings": made["settings"], "made": made["made"], "exported": datetime.now().isoformat(timespec="seconds"), "note": made.get("note", ""), "bodies": [], "measurements": measurements, "comparisons": comparisons,
              "filters": {body: [{**rule, "name": describe(rule["feature"])["name"]} for rule in step.get("filters", [])] for body, step in steps["filters"].items()},
-             "experiments": [{"id": id, "name": step["experiment"]["name"], "about": step["experiment"]["about"], "search": step["experiment"]["search"], "targets": list(dict.fromkeys(line["target"] for line in step["experiment"]["prefer"])), "no_data": step.get("no_data", {})} for id, step in steps["experiments"].items()],
+             "experiments": [{"id": id, "name": step["experiment"]["name"], "about": step["experiment"]["about"], "search": step["experiment"]["search"], "targets": list(dict.fromkeys(line["target"] for line in step["experiment"]["prefer"])), "no_data": step.get("no_data", {}), "combine": step["experiment"].get("combine", "rms"), "require": [{"factor": line["factor"]["id"], "target": line["target"], "min": line["min"], "max": line["max"]} for line in step["experiment"]["require"]], "lines": step.get("levels", {})} for id, step in steps["experiments"].items()],
              "sites": site_list(settings, folder, made, comparisons)}
     to.mkdir(parents=True, exist_ok=True)
     for body_id, info in made["bodies"].items():

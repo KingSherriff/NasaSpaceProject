@@ -18,7 +18,7 @@ from ..layers.table import column
 
 
 ID = re.compile(r"[a-z][a-z0-9_]*")
-KEYS = ("name", "about", "search", "margin", "rank_among", "exclude", "require", "prefer", "check_sites")                           # the order a saved experiment is written in
+KEYS = ("name", "about", "search", "combine", "margin", "rank_among", "exclude", "require", "prefer", "check_sites")                           # the order a saved experiment is written in
 LINE_KEYS = ("target", "factor", "min", "max", "level", "value", "source", "target_cells", "target_site", "weight", "on", "note")    # and its require and prefer lines
 FACTOR_KEYS = ("id", "feature", "read", "near", "far", "better", "note")
 START = '''# {id}: what the experiment is for, and where its numbers come from.
@@ -102,7 +102,7 @@ def listing(settings, tables=None):
     return {"settings": settings, "bodies": [{"id": body.id, "name": body.name} for body in BODIES.values()], "measurements": measurements, "comparisons": comparisons, "factors": lines,
             "experiments": [{"id": id, "contents": contents, "error": error, "changed": changed(experiment, made[id]), "last": last(made[id])} for id, (contents, experiment, error) in found.items()],
             "filters": {body: [line for line in filter_lines(settings) if line["body"] == body] for body in BODIES}, "sites": {body: list(sites.load(files.SITES, body).name) for body in BODIES},
-            "reads": list(experiments.READS), "better": list(experiments.BETTER), "cell_statistics": list(experiments.CELL_STATISTICS)}
+            "reads": list(experiments.READS), "better": list(experiments.BETTER), "combines": list(experiments.COMBINES), "cell_statistics": list(experiments.CELL_STATISTICS)}
 
 
 # ----------------------------------------------------------------------------- checking and saving

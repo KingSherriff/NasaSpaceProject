@@ -11,7 +11,9 @@ from .wind import WIND
 from .light import LIGHT
 from .surface import SURFACE
 from .geology import GEOLOGY
+from .interior import INTERIOR
+from .composition import COMPOSITION
 from .access import ACCESS
 
 
-LAYERS = {layer.id: layer for layer in [TERRAIN, TEMPERATURE, WATER, WIND, LIGHT, SURFACE, GEOLOGY, LAND_COVER, POINTS, ACCESS]}
+LAYERS = {layer.id: layer for layer in [TERRAIN, TEMPERATURE, WATER, WIND, LIGHT, SURFACE, COMPOSITION, GEOLOGY, INTERIOR, LAND_COVER, POINTS, ACCESS]}

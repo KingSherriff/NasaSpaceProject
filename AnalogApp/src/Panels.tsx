@@ -4,6 +4,26 @@ import { allBits, cellLat, cellLon, colorOf, fmtLat, fmtLon, fmtVal, has, labelC
 import { useStore } from './store';
 import type { Result } from './filter';
 
+// How a cell's score for an experiment comes about, step by step, in the engine's own numbers: the filters it has to pass, each requirement,
+// and per body each preference as read, its level, its weight and how far off it is. The engine keeps the parts only for an experiment's sites.
+function Steps({ data, b, a, i }: { data: Data; b: Body; a: Data['index']['experiments'][number]; i: number }) {
+  const col = (name: string) => value(b, `experiment_${a.id}_${name}`, i), flag = (v: number | null) => (v == null ? 'n/a' : v ? 'yes' : 'no'), n = (v: number | null) => (v == null ? '' : v.toFixed(3));
+  const lines = a.lines[b.id] ?? [], targets = [...new Set(lines.map((l) => l.target))];
+  return (
+    <details className="mt-1.5 text-xs">
+      <summary className="cursor-pointer text-mute hover:text-white">Steps of the score ({a.combine})</summary>
+      <table className="mt-1 w-full font-mono text-[11px]"><tbody>
+        <tr><td className="text-mute">passes the leave-out filters</td><td className="text-right">{flag(col('pass_exclude'))}</td></tr>
+        {a.require.map((r) => <tr key={r.factor + r.target}><td className="text-mute">{r.factor}{r.target ? ` (${nameOf(data, r.target)})` : ''} {r.min != null ? `≥ ${r.min}` : ''}{r.max != null ? ` ≤ ${r.max}` : ''}</td><td className="text-right">{flag(col(`meet_${[r.factor, r.target].filter(Boolean).join('_')}`))}</td></tr>)}
+      </tbody></table>
+      {targets.map((t) => (
+        <table key={t} className="mt-1.5 w-full font-mono text-[11px]">
+          <thead><tr className="text-left text-mute"><th className="font-normal">as {nameOf(data, t)}</th><th className="text-right font-normal">read</th><th className="text-right font-normal">level</th><th className="text-right font-normal">weight</th><th className="text-right font-normal">off by</th></tr></thead>
+          <tbody>{lines.filter((l) => l.target === t).map((l) => <tr key={l.factor}><td>{l.factor}</td><td className="text-right">{n(col(`read_${t}_${l.factor}`))}</td><td className="text-right">{n(l.level)}</td><td className="text-right">{l.weight}</td><td className="text-right">{n(col(`part_${t}_${l.factor}`))}</td></tr>)}</tbody>
+        </table>))}
+    </details>);
+}
+
 export function Legend({ data, res }: { data: Data; res: Result }) {
   const { sidebar, experiments, hovered, view } = useStore(), b = data.bodies[view];
   const labels = Array.from({ length: allBits(b) }, (_, k) => k + 1).filter((l) => (l & (l - 1)) === 0 || l === allBits(b)); // each other body, and both
@@ -86,6 +106,7 @@ export function DetailCard({ data }: { data: Data }) {
             <div className="mt-1.5 flex items-center gap-2"><div role="meter" aria-label={`${a.name} quality`} aria-valuemin={0} aria-valuemax={1} aria-valuenow={q} className="h-1.5 flex-1 overflow-hidden rounded-full bg-line">
               <div className="h-full" style={{ width: `${q * 100}%`, background: labelColor(b, l) }} /></div><span className="w-9 text-right font-mono text-xs">{q.toFixed(2)}</span></div>
             <p className="mt-1 font-mono text-xs text-mute">{b.others.filter((o) => has(b, `experiment_${a.id}_score_${o}`)).map((o) => `as ${nameOf(data, o)} ${(value(b, `experiment_${a.id}_score_${o}`, i) ?? 0).toFixed(2)}`).join(' · ')}</p>
+            {has(b, `experiment_${a.id}_pass_exclude`) && <Steps data={data} b={b} a={a} i={i} />}
           </li>); })}
       </ul>
     </section>);

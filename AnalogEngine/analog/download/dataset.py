@@ -3,6 +3,7 @@
 The datasets themselves are written in definitions/.
 """
 import re
+import tarfile
 import zipfile
 import requests
 import threading
@@ -63,7 +64,12 @@ def download_all(files, folder, report, session=requests):
 
 
 def unzip(path, folder, report):
+    """Unpack a zip, or a tar archive (.tar.gz), into folder."""
     report(f"unzipping {path.name}")
+    if tarfile.is_tarfile(path):
+        with tarfile.open(path) as archive:
+            archive.extractall(folder, filter="data")
+        return
     with zipfile.ZipFile(path) as archive:
         archive.extractall(folder)
 

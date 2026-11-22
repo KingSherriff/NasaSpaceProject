@@ -37,7 +37,7 @@ Output: labels per cell, e.g. `cave: moon`, plus a quality score for ranking.
   (`BODIES`, `GROUPS`/`DATASETS`, `LAYERS`); the standard they are written in and the code that uses them sit beside
   that folder. Choices that belong to an entry (e.g. which volcano types count as basaltic) go in its definition, not the code.
 - Downloads: `AnalogEngine/analog/download/definitions/`, one file per group (kind of data: `elevation.py`, `climate.py`,
-  ..., `points.py`, `access.py`; web addresses shared by groups in `urls.py`), each `NAME` and a `DATASETS` list with one
+  ..., `interior.py`, `points.py`, `access.py`; web addresses shared by groups in `urls.py`), each `NAME` and a `DATASETS` list with one
   `Dataset(...)` per line with keyword arguments; `GROUPS` in `definitions/__init__.py` sets the page order. Beside it:
   `dataset.py` (the standard: `Dataset` and the kinds of `files=`), `queries.py` (files built from web services),
   `downloads.py` (running, command line). `files=` says how it is fetched: `File` / `Files` (known URLs, optional unzip), `Folder` (web folder
@@ -79,39 +79,44 @@ Output: labels per cell, e.g. `cave: moon`, plus a quality score for ranking.
 - Column names in code: `<layer>_<function>_<statistic>`, the same whichever source fills them; the source is recorded alongside.
   Sources with statistics over time put them first: `temperature_air_max_p90` = p90 within the cell of the warmest month's max.
 - Code: the layers themselves are definitions in `definitions/`, one file per layer (`terrain.py`, `temperature.py`,
-  `water.py`, `wind.py`, `light.py`, `surface.py`, `geology.py`, `land_cover.py`, `points.py`, `access.py`, one
+  `water.py`, `wind.py`, `light.py`, `surface.py`, `composition.py`, `geology.py`, `interior.py`, `land_cover.py`, `points.py`, `access.py`, one
   `Function(...)` per line), registered in `LAYERS` in
   `definitions/__init__.py`. Beside them is how they are made: `layer.py` (standard: `Layer`, `Function`, `Source`,
   `FIELD_STATS` mean/min/max/p10/p50/p90, `POINT_STATS` distance/count), `readers.py` (file formats → `Field` / `Dem` /
   `Raster` / point table, positions in the body's standard coordinates; files from `dataset.on_disk()`), `methods.py` (values →
   per-cell statistics; knows grids, not files), `table.py` (reading tables by meaning). A `Source` with `read=None` is
-  known but has no reader yet. Default source = first downloaded one with a reader. Readers are written from labels,
-  manuals and file headers. Checked on the real downloads: `volcanoes`, `earth_craters`, `moon_craters`, `moon_pits`,
-  `mars_craters`, `mars_caves`, `modis_lst`, `moon_temperature`, `mars_climate` (temperature, and since 2026-11-22
-  wind and dust). Only on made-up files in the real layouts (check each the first time its data is on disk):
-  `moon_lola_118m`, `mars_mola_hrsc`, `mars_emars`, `mars_emars_all`, and everything added on 2026-11-22:
-  `worldclim_wind`, `worldclim_srad`, `vapr`, `modis_albedo`, `modis_aerosol`, `soil_sand`, `mars_albedo`,
-  `mars_thermal_inertia`, `moon_rocks`, `mars_composition`, `permafrost`, `permafrost_temperature`, `moon_shadow`,
-  `travel_time`, `population`, `night_lights`, `roads`, `airports`, `protected_areas`. For the last group the real
-  layout was read from the remote files' headers or zip listings where the server allowed it (travel time, WorldClim,
-  permafrost, Natural Earth, the shadow outlines' projection, the Mars water table's label); `mars_albedo`,
-  `mars_thermal_inertia`, `moon_rocks`, `soil_sand`, `population`, `night_lights` and `protected_areas` could not be
-  looked into and are the least certain (stored unit and scale, names inside the file). No reader yet: `glim`,
-  `moon_geology`, `mars_geology` (which map units count as basalt or evaporite is a choice to make with the legend in
-  hand), `mars_dunes`, `mars_map_pictures`, `mars_dust`, `moon_neutrons`, and the two FITS maps `moon_reflectance`
-  and `moon_thermal_inertia` (FITS needs astropy or a small parser).
-- Three general readers carry most new sources, with the choices as arguments in the layer definition: `raster(file,
-  nodata, scale, offset)` (a GeoTIFF of any size and projection, read a strip at a time as a `Raster`; one on a
-  non-cylindrical projection, or several, are put on one lat/lon grid of nearest pixels first), `polygons(file, layer,
-  whole)` (share of the ground inside outlines, drawn in the file's own projection) and `vector_points(file, every)`
-  (points, or points along lines). `methods.raster_stats` turns a `Raster` into statistics a row of cells at a time. Temperature sources give
-  statistics over time (mean, max, min, range) of whatever time samples the source has; each reader says what they are.
-- Layers and what fills them (2026-11-22): terrain (elevation, slope, roughness), temperature (air, surface, ground at
-  the top of the permafrost), water (precipitation, vapour, permafrost, hydrogen), wind (speed), light (sunlight,
-  albedo, dust, permanent_shadow), surface (sand, rocks, thermal_inertia, dunes), geology (basalt, evaporite: no
-  readers), land_cover, points, access (city_time, town_time, port_time, population, night_lights, roads, airports,
-  protected: Earth only, about whether a campaign can go somewhere, not about likeness). A function id must not be
-  the start of another in its layer (`travel_time` and `travel_time_town` would be mixed up in column names).
+  known but has no reader yet. Default source = first downloaded one with a reader.
+- Reader status (2026-11-22). Checked on real downloads: `volcanoes`, `earth_craters`, `moon_craters`, `moon_pits`,
+  `mars_craters`, `mars_caves`, `modis_lst`, `moon_temperature`, `mars_climate` (temperature, wind, dust), and, downloaded
+  whole because they are small: `airports`, `roads`, `soil_sand`, `population`, `worldclim_srad`, `earth_crust`,
+  `earth_minerals`, `mars_albedo`, `mars_composition`, `mars_crust`, `moon_composition`, `moon_shadow`. Written from a
+  look into the remote file (header, label, zip listing or attribute table, a few hundred kB) and tested on made-up
+  files in that layout: `travel_time`, `permafrost`, `permafrost_temperature`, `moon_rocks`, `moon_reflectance`,
+  `moon_thermal_inertia`, `moon_geology`, `mars_geology`, `mars_dust`, `earth_magnetic`, `moon_crust`, `worldclim_wind`,
+  `vapr`. Not seen at all, so least certain: `night_lights` (smallest tile is 65 MB), `protected_areas` (layer names),
+  `modis_albedo`, `modis_aerosol`, and the older `moon_lola_118m`, `mars_mola_hrsc`, `mars_emars`, `mars_emars_all`.
+  No reader: `glim` (its address returns an error, so its legend has not been seen), `moon_neutrons`, `mars_dunes_full`.
+  Not what they were listed as: `mars_thermal_inertia` is a coloured picture of the map, `mars_dunes` is spreadsheets of
+  the minerals of 109 dune fields, and `mars_map_pictures` are pictures: none of the three can give values.
+- General readers carry most sources, with the choices as arguments in the layer definition: `raster(file, nodata, scale,
+  offset, crs)` (a GeoTIFF of any size and projection, read a strip at a time as a `Raster`; one on a non-cylindrical
+  projection, or several, are put on one lat/lon grid of nearest pixels first), `polygons(file, layer, where, whole)`
+  (share of the ground inside outlines, drawn in the file's own projection; `where=(field, pattern)` picks outlines by
+  an attribute, which is how geologic units are chosen), `vector_points(file, every)`, `netcdf_grid(variable, scale)`,
+  `fits_map(north, south)` (FITS without astropy: the file's own scale, zero and blank), `modis_cmg`, `worldclim_monthly`.
+  `methods.raster_stats` turns a `Raster` into statistics a row of cells at a time.
+- Layers and their functions (2026-11-22): terrain (elevation, slope, roughness), temperature (air, surface, ground),
+  water (precipitation, vapour, permafrost, hydrogen), wind (speed), light (sunlight, albedo, scattering_albedo, dust,
+  permanent_shadow), surface (sand, rocks, thermal_inertia, regolith_h, dunes), composition (iron, silicon, potassium,
+  thorium, titanium, magnesium, aluminium, calcium, chlorine for the Moon and Mars from gamma rays; eleven minerals for
+  Earth's dry land from EMIT), geology (volcanic, impact, highland, plains from the Moon and Mars geologic maps by the
+  maps' own unit names; evaporite), interior (crust_thickness for all three bodies, magnetic_anomaly for Earth),
+  land_cover, points, access (city_time, town_time, port_time, population, night_lights, roads, airports, protected:
+  Earth only, about whether a campaign can go somewhere, not about likeness). A function id must not be the start of
+  another in its layer (`travel_time` and `travel_time_town` would be mixed up in column names).
+- Looked for and not added: gravity (the Moon has GeoTIFFs at PDS, Mars and Earth would need spherical harmonics
+  expanded), magnetic maps of the Moon and Mars, Kaguya mineral maps of the Moon (41 GB), Mars buried ice (SWIM), Mars
+  thermal inertia as numbers, low sun angle (needs no download but does not fit the source standard).
 - No scientific choices baked in: tables keep every cell (land is `land_cover_land_mean`), percentile ranks and
   thresholds (polar, gap fills) belong to whoever uses the table, against a reference set they choose.
 
@@ -170,8 +175,15 @@ Output: labels per cell, e.g. `cave: moon`, plus a quality score for ranking.
   with percentile a target value outside the searched body's range becomes 0 or 1 (the most extreme cells are best).
 - Sites = cells that pass `exclude`, meet `require` and have a value for at least one preferred factor (one level
   of requirement; the earlier wider "gate" that was scored without a label is gone). Per target body a site gets
-  score = 1 − weighted RMS of its directional differences from the levels; label = the best body, or `both` within
-  `margin`; quality = the best score, for ranking within a label.
+  score = 1 − its directional differences from the levels put together as `combine` says (`COMBINES`: `rms`, the
+  default and what the examples use, `mean` or `worst`); label = the best body, or `both` within `margin`; quality =
+  the best score, for ranking within a label.
+- Every step of a score is kept per cell (2026-11-22), so it can be taken apart and, later, decided differently:
+  `pass_exclude`, `meet_<factor>` per requirement, and per preference `read_<body>_<factor>` (the factor as read) and
+  `part_<body>_<factor>` (its difference from the level, 0 where met), for every cell with the measurement, site or
+  not; levels and weights are in the experiment's record. A score is `COMBINES[combine](parts, weights)` and nothing
+  else (`differences` then `score` in `experiments.py`). The app gets the flags for every cell and the parts for
+  sites, and the cell card lists them ("Steps of the score"). A factor is named once per body in an experiment.
 - Loading is strict: an unknown key, factor, body or site name stops the run. Each result's `.json` holds the
   experiment with every factor written out, the level each preference came to per body, what had no data, and the
   check sites with the share of sites each stands above (50% is chance).

@@ -22,6 +22,7 @@ const kindOf = (l: Line): Kind => ('value' in l || 'source' in l ? 'value' : 'ta
 const READ: Record<string, string> = { value: 'the measurement as it is', fraction: 'a percentage as 0 to 1', percentile: 'its rank, 0 to 1, among the searched body’s cells', proximity: '1 within the near distance, falling to 0 at the far distance' };
 const BETTER: Record<string, string> = { lower: 'only being above the level counts against a cell', higher: 'only being below the level counts against a cell', equal: 'being above or below the level both count against a cell' };
 const CELLS = ['median', 'mean', 'min', 'max', 'p05', 'p10', 'p25', 'p75', 'p90', 'p95'];
+const COMBINE: Record<string, string> = { rms: 'weighted root mean square of the differences from the levels', mean: 'weighted mean of the differences from the levels', worst: 'the largest difference alone, whatever the weights' };
 const num = (x: number | null | undefined) => (x == null ? 'n/a' : String(Number(x.toPrecision(4))));
 const UNIT: Record<string, string> = { C: '°C', degrees: '°' };
 const slug = (name: string) => name.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^[^a-z]+|_+$/g, '');
@@ -204,6 +205,9 @@ function Editor({ listing, entry, draft, onCopy }: { listing: Listing; entry?: D
           <p className="mt-1 text-xs text-mute">Percentile ranks are among the searched body’s cells that pass these filters (none chosen: all its cells).</p></div>
         <label htmlFor="e-margin" className="pt-1 text-mute">Margin</label>
         <div className="flex items-center gap-2"><Num value={c.margin} onChange={(v) => change({ margin: v as number })} step={0.01} min={0} aria-label="Margin" className="w-20" /><span className="text-xs text-mute">When a cell’s two best scores are closer than this, its label is “both”.</span></div>
+        <label htmlFor="e-combine" className="pt-1 text-mute">Score from</label>
+        <div className="flex items-center gap-2"><select id="e-combine" value={c.combine ?? 'rms'} onChange={(e) => change({ combine: e.target.value })} className={INPUT}>{[...new Set([...listing.combines, c.combine ?? 'rms'])].map((x) => <option key={x}>{x}</option>)}</select>
+          <span className="text-xs text-mute">{COMBINE[c.combine ?? 'rms'] ?? ''}</span></div>
       </div>
 
       <H hint="A cell that does not meet these is not a site. Limits are in the measurement’s own unit.">Required</H>

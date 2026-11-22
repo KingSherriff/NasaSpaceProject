@@ -11,6 +11,7 @@ A factor says once, for every experiment, what an idea such as "dry" means: whic
 An experiment:
     name, about
     search        bodies whose cells are scored. A cell is scored as an analog of every body the prefer lines name but its own
+    combine       how a site's differences from the levels become one score, one of COMBINES: rms (the default), mean or worst
     margin        the two best scores closer than this: the label is both
     rank_among    filters (analog.filters ids or groups) of the scored body: percentile ranks are among its cells passing them
     exclude       filters (ids or groups) a cell has to pass
@@ -23,7 +24,9 @@ An experiment:
                   A measurement given in the last three ways is read like the cells' own: with percentile, a temperature becomes the rank it would have among the scored body's cells.
     check_sites   names of known sites (data/sites.csv) on the searched bodies, which should come out well
 
-Cells that pass exclude, meet require and have a value for at least one preferred factor are the experiment's sites. A site gets, per target body, score = 1 - weighted RMS of its differences from the levels, over the factors it has a value for and counting only the direction that matters; a label, the body with the best score, or both; and quality, the best score, for ranking sites within a label. Other cells score 0 and have no label.
+Cells that pass exclude, meet require and have a value for at least one preferred factor are the experiment's sites. A site gets, per target body, score = 1 - its differences from the levels put together as combine says, over the factors it has a value for and counting only the direction that matters; a label, the body with the best score, or both; and quality, the best score, for ranking sites within a label. Other cells score 0 and have no label.
+
+Every step is kept per cell beside the outcome, so a score can be taken apart: pass_exclude, meet_<factor> for each requirement, and for each preference read_<body>_<factor> (the factor as read) and part_<body>_<factor> (its difference from the level, 0 where the level is met), for every cell that has the measurement, site or not. The levels and weights are in the experiment's record. A score is COMBINES[combine] of the parts and the weights, and nothing else.
 
 Filters are the scored body's own; a filter id or group that body does not have asks nothing of it. New data needs nothing here: a factor names its feature, whatever layer it is in, and a new way of reading is one more entry in READS. A feature a body has no data for is reported and left out of its scores; a condition on it is not met.
 """
@@ -39,6 +42,27 @@ from .layers.table import column, values, rank
 BETTER = ("lower", "higher", "equal")
 LEVELS = ("level", "value", "target_site", "target_cells")      # the ways a prefer line gives its level
 CELL_STATISTICS = ("mean", "median", "min", "max")              # for target_cells, besides p<number>
+
+
+# ----------------------------------------------------------------------------- ways of putting differences together
+# Each gets the parts (cells x preferences: the difference from each level, NaN where a cell has no value) and the weights, and gives how far each cell is from the levels as one number: 0 at every level, larger further away. The score is 1 minus it.
+
+def combine_rms(parts, weights):
+    """Weighted root mean square: large differences count more than several small ones."""
+    return np.sqrt(np.nansum(weights * parts ** 2, axis=1) / (~np.isnan(parts) * weights).sum(axis=1))
+
+
+def combine_mean(parts, weights):
+    """Weighted mean of the differences: each counts in proportion to its size."""
+    return np.nansum(weights * np.abs(parts), axis=1) / (~np.isnan(parts) * weights).sum(axis=1)
+
+
+def combine_worst(parts, weights):
+    """The largest difference alone, whatever the weights: a site is as good as its worst factor."""
+    return np.where(np.isnan(parts).all(axis=1), np.nan, np.nanmax(np.abs(np.where(np.isnan(parts), 0, parts)), axis=1))
+
+
+COMBINES = {"rms": combine_rms, "mean": combine_mean, "worst": combine_worst}
 
 
 # ----------------------------------------------------------------------------- ways of reading a measurement
@@ -107,6 +131,7 @@ class Experiment:
     name: str
     about: str
     search: list
+    combine: str
     margin: float
     rank_among: list
     exclude: list
@@ -149,7 +174,7 @@ def load_factors(lines):
 
 def load(id, settings, factors):
     """An experiment from the contents of its TOML file and the set's factors, checked. Every line carries its factor in full, so the experiment saved with its results says everything that made them."""
-    keys(settings, ("name", "search", "margin", "prefer"), ("about", "rank_among", "exclude", "require", "check_sites"), f"{id}.toml")
+    keys(settings, ("name", "search", "margin", "prefer"), ("about", "combine", "rank_among", "exclude", "require", "check_sites"), f"{id}.toml")
     require, prefer = [], []
     for kind, lines in (("require", settings.get("require", [])), ("prefer", settings["prefer"])):
         for line in lines:
@@ -171,9 +196,14 @@ def load(id, settings, factors):
                 raise ValueError(f"{where}: weight is above 0 and the level is given in one way: level, value (with its source), target_site, or target_cells ({', '.join(CELL_STATISTICS)} or p<number>)")
             if line.get("on", True):
                 prefer.append(Preference(target=target, factor=factor, weight=float(line["weight"]), level=float(line.get("level", np.nan)), value=float(line.get("value", np.nan)), source=str(line.get("source", "")), target_site=str(line.get("target_site", "")), target_cells=str(line.get("target_cells", "")), note=str(line.get("note", ""))))
-    experiment = Experiment(id=id, name=settings["name"], about=settings.get("about", ""), search=list(dict.fromkeys(settings["search"])), margin=float(settings["margin"]), rank_among=list(settings.get("rank_among", [])), exclude=list(settings.get("exclude", [])), require=require, prefer=prefer, check_sites=list(settings.get("check_sites", [])))
+    experiment = Experiment(id=id, name=settings["name"], about=settings.get("about", ""), search=list(dict.fromkeys(settings["search"])), combine=str(settings.get("combine", "rms")), margin=float(settings["margin"]), rank_among=list(settings.get("rank_among", [])), exclude=list(settings.get("exclude", [])), require=require, prefer=prefer, check_sites=list(settings.get("check_sites", [])))
     if unknown := [body for body in experiment.search if body not in BODIES]:
         raise ValueError(f"{id}.toml: search has unknown body {', '.join(unknown)}; the bodies are {', '.join(BODIES)}")
+    if experiment.combine not in COMBINES:
+        raise ValueError(f"{id}.toml: combine is one of {', '.join(COMBINES)}, not {experiment.combine}")
+    named = [(line.target, line.factor.id) for line in prefer] + [("require " + line.target, line.factor.id) for line in require]
+    if repeated := sorted({f"{factor} for {target}" for target, factor in named if named.count((target, factor)) > 1}):
+        raise ValueError(f"{id}.toml: a factor is named once per body, as each gets its own result column; twice: {', '.join(repeated)}")
     return experiment
 
 
@@ -196,20 +226,19 @@ def measured(feature, body, tables, compared):
 
 
 def meets(requirements, body, tables, compared):
-    """Cells of body meeting every requirement; a cell without a value does not. Also the features the body had no values for."""
-    ok, no_data = pd.Series(True, index=tables[body].index), []
+    """Cells of body meeting every requirement; a cell without a value does not. Also the features the body had no values for, and each requirement's own outcome as {column name: cells meeting it}."""
+    ok, no_data, each = pd.Series(True, index=tables[body].index), [], {}
     for requirement in requirements:
         feature = feature_of(requirement.factor, requirement.target)
         value = measured(feature, body, tables, compared)
+        met = pd.Series(False, index=ok.index)
         if value is None:
             no_data.append(feature)
-            ok[:] = False
-            continue
-        if not np.isnan(requirement.min):
-            ok &= value >= requirement.min
-        if not np.isnan(requirement.max):
-            ok &= value <= requirement.max
-    return ok, no_data
+        else:
+            met = (value >= requirement.min if not np.isnan(requirement.min) else value.notna()) & (value <= requirement.max if not np.isnan(requirement.max) else value.notna())
+        each["meet_" + "_".join(part for part in (requirement.factor.id, requirement.target) if part)] = met
+        ok &= met
+    return ok, no_data, each
 
 
 def level_of(line, feature, cells, among, tables, compared, sites):
@@ -234,19 +263,21 @@ def level_of(line, feature, cells, among, tables, compared, sites):
     return float(READS[line.factor.read](line.factor, measurement, cells, among)), measurement
 
 
-def score(lines, readings, levels, sites):
-    """1 - weighted RMS of the differences from the levels, only in the directions that matter, over the factors a cell has a value for; 0 outside the sites."""
-    weights = np.array([line.weight for line in lines])
-    read = np.column_stack(readings)
-    difference = read - np.array(levels)
+def differences(lines, readings, levels):
+    """The parts of a score: how far each cell's reading is from each preference's level, counting only the direction that matters (cells x preferences). 0 where the level is met, NaN where the cell has no value."""
+    parts = np.column_stack(readings) - np.array(levels)
     for j, line in enumerate(lines):
         if line.factor.better == "lower":
-            difference[:, j] = np.maximum(difference[:, j], 0)
+            parts[:, j] = np.maximum(parts[:, j], 0)
         elif line.factor.better == "higher":
-            difference[:, j] = np.minimum(difference[:, j], 0)
+            parts[:, j] = np.minimum(parts[:, j], 0)
+    return parts
+
+
+def score(parts, weights, sites, combine):
+    """1 - the parts put together by one of COMBINES, over the factors a cell has a value for; 0 outside the sites."""
     with np.errstate(invalid="ignore", divide="ignore"):
-        distance = np.sqrt(np.nansum(weights * difference ** 2, axis=1) / (~np.isnan(read) * weights).sum(axis=1))
-    return np.where(sites, 1 - distance, 0.0)
+        return np.where(sites, 1 - COMBINES[combine](parts, np.asarray(weights, dtype=float)), 0.0)
 
 
 def targets(experiment, body):
@@ -255,16 +286,16 @@ def targets(experiment, body):
 
 
 def run(experiment, body, tables, filter_results, filters, compared, sites):
-    """score_<body> for each body a cell of body is scored as an analog of, label (one of them, both, or empty outside the sites) and quality, for every cell of body.
+    """Every step of an experiment for every cell of body: pass_exclude, meet_<factor> per requirement, read_<body>_<factor> and part_<body>_<factor> per preference, score_<body> for each body a cell is scored as an analog of, label (one of them, both, or empty outside the sites) and quality.
 
-    tables maps body ids to layer tables (the searched body's, and the target bodies' for levels measured there), filter_results and filters are the searched body's own, compared maps comparison ids to {body id: results}, sites body ids to their sites (name, cell_id). Also returns what had no data, and the level every preference came to: {target, factor, feature, level, measured}.
+    tables maps body ids to layer tables (the searched body's, and the target bodies' for levels measured there), filter_results and filters are the searched body's own, compared maps comparison ids to {body id: results}, sites body ids to their sites (name, cell_id). Also returns what had no data, and what every preference came to: {target, factor, feature, weight, level, measured}.
     """
     among = passed(filter_results, filters, groups=experiment.rank_among, ids=experiment.rank_among)
-    met, missing = meets(experiment.require, body, tables, compared)
-    site = passed(filter_results, filters, groups=experiment.exclude, ids=experiment.exclude) & met
+    met, missing, each = meets(experiment.require, body, tables, compared)
+    results = pd.DataFrame({"pass_exclude": passed(filter_results, filters, groups=experiment.exclude, ids=experiment.exclude), **each}, index=tables[body].index)
+    site = results.pass_exclude & met
 
-    results, levels = pd.DataFrame(index=tables[body].index), []
-    bodies = targets(experiment, body)
+    levels, bodies = [], targets(experiment, body)
     for other in bodies:
         lines = [line for line in experiment.prefer if line.target == other]
         readings, at = [], []
@@ -276,8 +307,11 @@ def run(experiment, body, tables, filter_results, filters, compared, sites):
                 missing.append(feature if cells is None else f"{feature} on {BODIES[other].name}")
             readings.append(pd.Series(np.nan, index=results.index) if found is None else READS[line.factor.read](line.factor, cells, cells, among))
             at.append(0.0 if found is None else found[0])
-            levels.append({"target": other, "factor": line.factor.id, "feature": feature, "level": None if found is None else found[0], "measured": None if found is None else found[1]})
-        results[f"score_{other}"] = score(lines, readings, at, site)
+            levels.append({"target": other, "factor": line.factor.id, "feature": feature, "weight": line.weight, "level": None if found is None else found[0], "measured": None if found is None else found[1]})
+        parts = differences(lines, readings, at)
+        for j, line in enumerate(lines):
+            results[f"read_{other}_{line.factor.id}"], results[f"part_{other}_{line.factor.id}"] = np.asarray(readings[j], dtype=float), parts[:, j]
+        results[f"score_{other}"] = score(parts, [line.weight for line in lines], site, experiment.combine)
     scores = results[[f"score_{other}" for other in bodies]].to_numpy()
     scores = np.where(np.isnan(scores), -np.inf, scores)                      # no value for any factor of a body: no score as its analog
     best = scores.max(axis=1)
