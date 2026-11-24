@@ -1,6 +1,6 @@
 """Climate and temperature: air and ground temperature, rain, humidity and wind, and the Mars climate models."""
-from ..dataset import Dataset, File, Folder, Figshare, Earthdata
-from .urls import WORLDCLIM, DIVINER
+from ..dataset import Dataset, File, Files, Folder, Figshare, Earthdata
+from .urls import WORLDCLIM, DIVINER, DATAVERSE
 
 EMARS = "https://www.datacommons.psu.edu/download/meteorology/greybush/emars-1p0/data/"
 
@@ -18,4 +18,5 @@ DATASETS = [
     Dataset(id="mars_water_vapour", body="mars", name="OpenMARS water vapour (2-hourly)", source="Open University", page="https://ordo.open.ac.uk/articles/dataset/OpenMARS_water_vapour_database/7315418", about="Water vapour in the air, the Mars counterpart of WorldClim vapour pressure", mb=100, files=Figshare(7315418, r"openmars_vap_.+\.nc|OpenMARS-water-reference-manual\.pdf", count=24)),
     Dataset(id="mars_emars", body="mars", name="EMARS reanalysis, analysis mean (Mars Years 24 to 33, hourly)", source="Penn State", page="https://www.datacommons.psu.edu/download/meteorology/greybush/emars-1p0/a_landing_page.html", about="Temperature, wind, surface pressure, dust and ice; an alternative to OpenMARS", mb=187904, files=Folder(EMARS, r"emars_v1\.0_anal_mean_MY\d+_Ls\d+-\d+\.nc", count=98)),
     Dataset(id="mars_emars_all", body="mars", name="EMARS reanalysis, every product (Mars Years 24 to 33, hourly)", source="Penn State", page="https://www.datacommons.psu.edu/download/meteorology/greybush/emars-1p0/a_landing_page.html", about="Analysis and background means, spread, ensemble members and observation counts", mb=1196648, files=Folder(EMARS, r"emars_v1\.0_.+\.nc", count=393), folder="mars_emars"),
+    Dataset(id="mars_mcs", body="mars", name="Mars Climate Sounder surface temperature and thermal inertia (1/3 degree)", source="Piqueux et al. 2023, Harvard Dataverse", page="https://doi.org/10.7910/DVN/YCNFQL", about="Measured from orbit over Mars Years 28 to 37: the lowest, highest and average surface temperature, and thermal inertia pole to pole", mb=14, files=Files({name: DATAVERSE + number + "?format=original" for name, number in {"Figure_01.map": "7436198", "Figure_08.map": "7436180", "Figure_11.map": "7436182", "Figure_13.map": "7436200", "Readme.txt": "7436203"}.items()})),
 ]

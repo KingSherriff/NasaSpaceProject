@@ -128,7 +128,7 @@ mamba activate spaceapps
 
 Download the raw data first. In the app, open the Data page, tick what you need (the recommended set is already ticked) and press Download; when it is done, press Run the engine. Everything below is the same thing from a terminal.
 
-Downloading: `python -m analog.download.downloads --recommended`, or name the datasets, for example `python -m analog.download.downloads etopo moon_lola mars_mola`. Running `python -m analog.download.downloads` on its own lists every dataset and what is on disk. Besides the recommended set, which is what the pipeline uses, there are optional global datasets for Earth, the Moon and Mars, grouped by kind so the same property can be compared across bodies: elevation, imagery, climate and temperature, light and dust (sunlight, albedo, aerosol), surface properties, radar, composition, water and ice, geology, craters and caves, and (for Earth) access and people: travel time to cities and ports, roads, airports, population, night lights and protected areas. Large datasets download a sample by default (for example one year, or one Mars year), and an option next to them, usually ending in `_all`, downloads the whole thing. The Data page shows each option's size. Files go to `AnalogEngine/data/raw/`, and anything already there is skipped. MODIS and GEDI need a free [NASA Earthdata account](https://urs.earthdata.nasa.gov/users/new); set `EARTHDATA_USERNAME` and `EARTHDATA_PASSWORD` in the terminal before starting the download.
+Downloading: `python -m analog.download.downloads --recommended`, or name the datasets, for example `python -m analog.download.downloads etopo moon_lola mars_mola`. Running `python -m analog.download.downloads` on its own lists every dataset and what is on disk. Besides the recommended set, which is what the pipeline uses, there are optional global datasets for Earth, the Moon and Mars, grouped by kind so the same property can be compared across bodies: elevation, imagery, climate and temperature, light and dust (sunlight, albedo, aerosol, dust storms), surface properties (thermal inertia, rocks, sand), radar, composition (elements and minerals), water and ice, geology, crust and interior (crust thickness and density, gravity, magnetism), volcanoes, craters, caves, faults and named features, and (for Earth) access and people: travel time to cities and ports, roads, airports, population, night lights and protected areas. Large datasets download a sample by default (for example one year, or one Mars year), and an option next to them, usually ending in `_all`, downloads the whole thing. The Data page shows each option's size. Files go to `AnalogEngine/data/raw/`, and anything already there is skipped. MODIS and GEDI need a free [NASA Earthdata account](https://urs.earthdata.nasa.gov/users/new); set `EARTHDATA_USERNAME` and `EARTHDATA_PASSWORD` in the terminal before starting the download.
 
 Then run the engine, which builds every body's measurements, applies the filters, compares every body with every other in both directions (Earth with the Moon, the Moon with Mars, and so on), scores the experiments on every body's cells as analogs of the other bodies, and puts everything into one result table per body:
 
@@ -165,7 +165,7 @@ AnalogEngine/     the data pipeline
     download/     data downloads (command line; the app's Data page uses them through engine/serve.py)
       definitions/  every dataset that can be downloaded, one file per kind of data
     layers/       what is measured per cell, built from the downloads
-      definitions/  one file per layer: terrain, temperature, water, land cover, points of interest
+      definitions/  one file per layer: terrain, temperature, water, wind, light, surface, composition, geology, interior, land cover, points of interest, access
     filters.py    rules that keep or exclude cells
     compare.py    how alike cells of different bodies are
     experiments.py  how well cells suit each experiment as an analog of another body
@@ -175,7 +175,7 @@ AnalogEngine/     the data pipeline
   data/processed/ measurements and results (generated, not in the repository)
 AnalogApp/        the app: Earth, Moon and Mars, as a 3D globe or a flat map
   public/data/    the app's data, written by the engine (generated, not in the repository)
-docs/             the hackathon's dataset notes and pitch briefing
+docs/             the hackathon's dataset notes and pitch briefing, and the scan of open space data (DATA_SCAN.md)
 ```
 
-The hackathon's reasoning for the thresholds and profiles, and the dataset licences, are in `docs/DATASETS_AND_PIPELINE.md`. It describes the notebook version of the pipeline, which the engine has replaced; the notebooks are in the git history.
+The hackathon's reasoning for the thresholds and profiles, and the dataset licences, are in `docs/DATASETS_AND_PIPELINE.md`. It describes the notebook version of the pipeline, which the engine has replaced; the notebooks are in the git history. `docs/DATA_SCAN.md` lists the open data for the Moon, Mars and their Earth counterparts that was found on 2026-11-22: what is in the download list, what can be compared across bodies, and what was left out, with addresses and sizes.

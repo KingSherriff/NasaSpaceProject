@@ -1,7 +1,7 @@
 """Volcanoes, craters and caves: where these things are."""
 from ..dataset import Dataset, File, Query
 from ..queries import earth_craters, mars_craters, moon_pits, volcanoes
-from .urls import USGS_CATALOG
+from .urls import USGS_CATALOG, LROC_SHAPES
 
 
 NAME = "Volcanoes, craters and caves"
@@ -11,5 +11,10 @@ DATASETS = [
     Dataset(id="moon_craters", body="moon", name="Robbins 2018 lunar crater database (1 km and larger)", source="USGS Astrogeology", page=USGS_CATALOG + "moon_crater_database_v1_robbins", about="Crater positions and diameters", mb=96, files=File("https://astrogeology.usgs.gov/ckan/dataset/f89f5478-b69a-486c-b9b5-30d7b0c5ad2b/resource/c4f25cc2-4f8a-4207-a845-5e176da3ac5a/download/lunar_crater_database_robbins_2018", name="lunar_crater_database_robbins_2018.zip", unzip=True)),
     Dataset(id="moon_pits", body="moon", name="LROC Lunar Pit Atlas", source="LROC (ASU)", page="https://lroc.im-ldi.com/atlases/pits", about="Pits that may open into lava tubes, with positions and sizes", mb=0.1, files=Query(moon_pits, "lroc_pit_atlas.csv")),
     Dataset(id="mars_craters", body="mars", name="Robbins and Hynek 2012 Mars crater database (1 km and larger)", source="USGS Astrogeology", page="https://astrogeology.usgs.gov/pygeoapi/collections/mars/robbinsv1?f=html", about="Positions and diameters of 384,343 craters", mb=11, files=Query(mars_craters, "robbins_2012_mars_craters.csv")),
+    Dataset(id="moon_names", body="moon", name="Named features of the Moon (IAU gazetteer)", source="USGS / IAU", page="https://planetarynames.wr.usgs.gov/GIS_Downloads", about="Every named feature with its kind: mountains, rilles, ridges, valleys, crater chains, maria", mb=24, files=File("https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/MOON_nomenclature_center_pts.zip", unzip=True)),
+    Dataset(id="mars_names", body="mars", name="Named features of Mars (IAU gazetteer)", source="USGS / IAU", page="https://planetarynames.wr.usgs.gov/GIS_Downloads", about="Every named feature with its kind: mountains, valleys, canyons, ridges, fractures, plains", mb=5.4, files=File("https://asc-planetarynames-data.s3.us-west-2.amazonaws.com/MARS_nomenclature_center_pts.zip", unzip=True)),
+    Dataset(id="moon_wrinkle_ridges", body="moon", name="LROC lunar wrinkle ridges", source="NASA / ASU (Thompson et al. 2017)", page="https://lroc.im-ldi.com/", about="Ridges in the maria from faulting and folding as the ground was squeezed: 5,999 lines", mb=1.3, files=File(LROC_SHAPES + "WRINKLE_RIDGES/WRINKLE_RIDGES_180.ZIP", unzip=True)),
+    Dataset(id="moon_lobate_scarps", body="moon", name="LROC lunar lobate scarps (60 N to 60 S)", source="NASA / ASU (Nelson et al.)", page="https://lroc.im-ldi.com/", about="Young thrust fault scarps from the Moon shrinking as it cools: 842 lines", mb=1.3, files=File(LROC_SHAPES + "LOBATE_SCARPS/LOBATE_SCARPS_180.ZIP", unzip=True)),
+    Dataset(id="earth_faults", body="earth", name="GEM Global Active Faults (harmonized)", source="GEM Foundation (Styron and Pagani 2020), CC BY-SA", page="https://github.com/GEMScienceTools/gem-global-active-faults", about="Faults that have moved in the last few hundred thousand years, with their kind of slip: 13,696 lines", mb=10.6, files=File("https://raw.githubusercontent.com/GEMScienceTools/gem-global-active-faults/master/geojson/gem_active_faults_harmonized.geojson")),
     Dataset(id="mars_caves", body="mars", name="Mars Global Cave Candidate Catalog", source="USGS Astrogeology", page=USGS_CATALOG + "mars_global_cave_candidate_catalog_v1_cushing", about="Over 1,000 possible cave entrances", mb=1.8, files=File("https://astrogeology.usgs.gov/ckan/dataset/c2960f77-ee20-4cc6-ac85-abbecc0fc7f6/resource/ccd54fb2-9a50-46bf-8971-80c241bb2f40/download/mars_cave_catalog.zip", unzip=True)),
 ]

@@ -1,6 +1,8 @@
 """Surface properties: rock, loose regolith, sand and dunes."""
-from ..dataset import Dataset, File, Files, Folder, Earthdata
-from .urls import DIVINER, LUNAR_MAPS
+from ..dataset import Dataset, File, Files, Folder, Earthdata, Invenio
+from .urls import DIVINER, LUNAR_MAPS, PDS
+
+TES = PDS + "mgs/mgs-m-tes-special-v1/"
 
 SOILGRIDS = "https://files.isric.org/soilgrids/latest/data_aggregated/"
 
@@ -9,7 +11,10 @@ NAME = "Surface properties"
 DATASETS = [
     Dataset(id="moon_rocks", body="moon", name="Diviner rock abundance (70 S to 70 N)", source="NASA PDS", page="https://ode.rsl.wustl.edu/moon/pagehelp/Content/Missions_Instruments/Lunar%20Reconnaissance%20Orbiter%20(LRO)/DIVINER/GHRM.htm", about="How much of the surface is rock rather than fine regolith", mb=3303, files=File(DIVINER + "data_derived_ghrm/geotiff/dghrm_ra_sam_70s70n_tif.tif")),
     Dataset(id="moon_thermal_inertia", body="moon", name="Diviner H-parameter, regolith thermal inertia (70 S to 70 N)", source="NASA PDS (Hayne et al. 2017)", page=LUNAR_MAPS, about="How loose the top few centimetres are; the Moon counterpart of Mars thermal inertia", mb=1652, files=File(LUNAR_MAPS + "hpar_global_128ppd.fits")),
-    Dataset(id="mars_thermal_inertia", body="mars", name="TES thermal inertia (Putzig and Mellon 2007), map picture", source="NASA / ASU", page="https://www.mars.asu.edu/data/tes_putzigti/nightside2007/", about="Loose sand and dust versus rock. A coloured picture of the map (8-bit RGB), not its values", mb=78, files=File("https://www.mars.asu.edu/data/tes_putzigti/nightside2007/NBmap2007.tif")),
+    Dataset(id="mars_thermal_inertia", body="mars", name="TES thermal inertia and albedo (8 pixels per degree, 60 N to 50 S)", source="NASA PDS (Christensen et al.)", page="https://pds-geosciences.wustl.edu/missions/mgs/tes.html", about="Loose sand and dust versus rock, from how fast the ground cools at night", mb=27, files=Files({name: TES + name for name in ["global_ti_60n_50s_8ppd.img", "global_ti_60n_50s_8ppd.lbl", "global_albedo_8ppd.img", "global_albedo_8ppd.lbl"]})),
+    Dataset(id="mars_thermal_inertia_20ppd", body="mars", name="TES thermal inertia, day and night (Putzig and Mellon 2007, 20 pixels per degree)", source="NASA PDS", page="https://pds-geosciences.wustl.edu/missions/mgs/tes.html", about="Thermal inertia pole to pole, with the seasons taken out", mb=70, files=File(PDS + "mgs/mgs-m-tes-5-timap-v1/mgst_9001.zip", unzip=True)),
+    Dataset(id="mars_thermal_inertia_1km", body="mars", name="THEMIS thermal inertia (1 km, 28 map sheets, 35 S to 45 N)", source="Zenodo record 23527756", page="https://zenodo.org/records/23527756", about="Thermal inertia from night-time infrared images, the browse version of a 100 m map", mb=154, files=Invenio("https://zenodo.org/api/records/23527756", r"THEMIS_TI_2026_MC\d+_ti_1km\.tif|README\.md", count=29)),
+    Dataset(id="mars_thermal_inertia_picture", body="mars", name="TES thermal inertia (Putzig and Mellon 2007), map picture", source="NASA / ASU", page="https://www.mars.asu.edu/data/tes_putzigti/nightside2007/", about="A coloured picture of the map (8-bit RGB), not its values", mb=78, files=File("https://www.mars.asu.edu/data/tes_putzigti/nightside2007/NBmap2007.tif")),
     Dataset(id="soil_sand", body="earth", name="SoilGrids sand fraction, topsoil (5 km)", source="ISRIC", page="https://soilgrids.org/", about="Share of sand in the soil", mb=9.4, files=File(SOILGRIDS + "5000m/sand/sand_0-5cm_mean_5000.tif")),
     Dataset(id="soil_sand_all", body="earth", name="SoilGrids sand fraction, six depths (1 km)", source="ISRIC", page="https://soilgrids.org/", about="Share of sand in the soil, down to 2 m", mb=998, files=Folder(SOILGRIDS + "1000m/sand/", r"sand_[\d-]+cm_mean_1000\.tif", count=6), folder="soil_sand"),
     Dataset(id="aster_emissivity", body="earth", name="ASTER Global Emissivity Dataset (1 km, 24,873 tiles)", source="NASA LP DAAC", page="https://www.earthdata.nasa.gov/data/catalog/lpcloud-ag1km-003", about="Thermal emissivity, which picks out quartz sand and bare rock", mb=11400, files=Earthdata("AG1km.v003.*.h5", [dict(short_name="AG1km", version="003")], count=24873)),

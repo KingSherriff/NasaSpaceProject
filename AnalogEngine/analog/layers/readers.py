@@ -219,15 +219,16 @@ def odyssey_element(name):
     return read
 
 
-def netcdf_grid(variable="", scale=1.0):
-    """Reader for one map in a netCDF file with lat and lon coordinates (the crust thickness grids, the EMIT mineral maps): the variable named, or the only one there is. A grid that repeats its first meridian at 360 degrees has that column dropped."""
+def netcdf_grid(variable="", scale=1.0, file=""):
+    """Reader for one map in a netCDF file with latitude and longitude coordinates, called lat and lon, latitude and longitude, or y and x (the crust thickness grids, the EMIT mineral maps, GMT grids of gravity and density): the variable named, or the only one there is; file picks the file when the download has several. A grid that repeats its first meridian at 360 degrees has that column dropped."""
     def read(dataset, body):
-        with xr.open_dataset(next(path for path in dataset.on_disk() if path.suffix == ".nc")) as data:
+        with xr.open_dataset(next(path for path in sorted(dataset.path.iterdir()) if path.suffix in (".nc", ".grd") and file in path.name)) as data:
             name = variable or next(name for name, values in data.data_vars.items() if values.ndim == 2)
-            values = data[name].sortby("lat", ascending=False).transpose("lat", "lon")
-            if float(values.lon[-1] - values.lon[0]) >= 360:
-                values = values.isel(lon=slice(0, -1))
-            return Field(lat=values.lat.values.astype("float64"), lon=body.coordinates.east_lon(values.lon.values.astype("float64")), values={"": values.values.astype("float64") * scale})
+            lat, lon = (next(d for d in data[name].dims if d in names) for names in (("lat", "latitude", "y"), ("lon", "longitude", "x")))
+            values = data[name].sortby(lat, ascending=False).transpose(lat, lon)
+            if float(values[lon][-1] - values[lon][0]) >= 360:
+                values = values.isel({lon: slice(0, -1)})
+            return Field(lat=values[lat].values.astype("float64"), lon=body.coordinates.east_lon(values[lon].values.astype("float64")), values={"": values.values.astype("float64") * scale})
     return read
 
 
@@ -287,16 +288,21 @@ def lola_grid(dataset, body):
     return Dem(read_rows=read_rows, row_lat=moon.lat.values, col_lon=body.coordinates.east_lon(moon.lon.values))
 
 
-def global_mosaic(dataset, body):
-    """A global elevation model as one GeoTIFF from 180 west to 180 east with the north pole at the top (the USGS mosaics of the Moon and Mars): pixels in degrees, or in metres on an equirectangular map. The file's own scale is applied: the 118 m LOLA model stores half metres."""
+def global_mosaic(dataset, body, scale=None):
+    """A global elevation model as one GeoTIFF from 180 west to 180 east with the north pole at the top (the USGS mosaics of the Moon and Mars): pixels in degrees, or in metres on an equirectangular map. Stored numbers are turned into metres with the file's own scale, or with scale where the file does not carry it."""
     src = rasterio.open(dataset.on_disk()[0])
-    scale, offset = src.scales[0], src.offsets[0]
+    scale, offset = src.scales[0] if scale is None else scale, src.offsets[0]
 
     def read_rows(top, bottom):
         return src.read(1, window=Window(0, top, src.width, bottom - top), masked=True).astype("float64").filled(np.nan) * scale + offset
 
     pixel_deg = src.res[0] if src.crs.is_geographic else 360 / src.width
     return Dem(read_rows=read_rows, row_lat=90 - pixel_deg * (np.arange(src.height) + 0.5), col_lon=body.coordinates.east_lon(-180 + pixel_deg * (np.arange(src.width) + 0.5)))
+
+
+def half_metres(dataset, body):
+    """The 118 m LOLA model of the Moon: 16-bit numbers that are half metres. Its ISIS label says so (Multiplier = 0.5), the GeoTIFF itself does not."""
+    return global_mosaic(dataset, body, scale=0.5)
 
 
 # ----------------------------------------------------------------------------- large rasters
@@ -410,6 +416,56 @@ def fits_map(north, south, west=-180.0, east=180.0):
     return read
 
 
+def text_grid(file="", nodata=None, offset=0.0, **statistics):
+    """Reader for global maps written as plain numbers, one line per row of latitude from the north pole and one number per column of longitude eastward from 0 (the Mars Climate Sounder maps): one file, or one per statistic over time (mean=, max=, min=; range is worked out from max and min). The positions come from the size of the map; in the Sounder's own files of positions the longitudes are the same and the latitudes lack one row.
+    nodata is the number that means no data; offset is added to the values (-273.15 for kelvin).
+    """
+    def read(dataset, body):
+        maps = {name: np.loadtxt(dataset.path / path) for name, path in (statistics or {"": file}).items()}
+        maps = {name: np.where(values == nodata, np.nan, values) + offset for name, values in maps.items()}
+        if "max" in maps and "min" in maps:
+            maps["range"] = maps["max"] - maps["min"]
+        rows, columns = next(iter(maps.values())).shape
+        return Field(lat=90 - 180 / rows * (np.arange(rows) + 0.5), lon=body.coordinates.east_lon(360 / columns * (np.arange(columns) + 0.5)), values=maps)
+    return read
+
+
+def pds3_map(file="*.lbl", band=0, nodata=None):
+    """Reader for a global map in a PDS3 image with its label beside it (TES thermal inertia, OMEGA minerals, GMM-3 gravity, the Kaguya magnetic map): a plain grid of latitude by longitude whose label gives its size, number type, scale, offset, missing value and edges. Read a strip at a time, from the label's own words rather than through a map library, as these labels differ in how they say where longitude starts. band picks one of several bands stored sample by sample; nodata is a value meaning no data besides the label's own."""
+    def read(dataset, body):
+        path = next(iter(sorted(dataset.path.rglob(file))), None)
+        if path is None:
+            raise FileNotFoundError(f"no {file} in {dataset.path}")
+        label = dict(re.findall(r"(?m)^\s*(\^?[A-Z_]+)\s*=\s*\(?\s*\"?([^\"\r\n<,)]+)", path.read_text(errors="replace")))
+        number = lambda key, default=None: float(label[key].split()[0]) if key in label else default
+        kind, bits, bands = label["SAMPLE_TYPE"].strip(), int(number("SAMPLE_BITS")), int(number("BANDS", 1))
+        order = "<" if kind.startswith(("PC_", "LSB_", "VAX_")) else ">"
+        dtype = np.dtype(f"{order}{'f' if 'REAL' in kind else 'u' if 'UNSIGNED' in kind else 'i'}{bits // 8}")
+        lines, samples = int(number("LINES")), int(number("LINE_SAMPLES"))
+        image = next(candidate for candidate in (path.with_name(label["^IMAGE"].strip()), path.with_name(label["^IMAGE"].strip().lower()), path.with_suffix(".img"), path.with_suffix(".IMG")) if candidate.exists())
+        stored = np.memmap(image, dtype=dtype, mode="r", offset=image.stat().st_size - lines * samples * bands * dtype.itemsize, shape=(lines, samples, bands))
+        scale, offset = number("SCALING_FACTOR", 1.0), number("OFFSET", 0.0)
+        missing = [value for value in (number("MISSING_CONSTANT"), number("INVALID_CONSTANT"), number("CORE_NULL"), nodata) if value is not None]
+        north, south, west, east = number("MAXIMUM_LATITUDE"), number("MINIMUM_LATITUDE"), number("WESTERNMOST_LONGITUDE"), number("EASTERNMOST_LONGITUDE")
+
+        def read_rows(top, bottom):
+            values = stored[top:bottom, :, band].astype("float64")
+            for value in missing:
+                values[values == value] = np.nan
+            return values * scale + offset
+
+        return Raster(read_rows=read_rows, row_lat=north - (north - south) / lines * (np.arange(lines) + 0.5), col_lon=body.coordinates.east_lon(west + (east - west) / samples * (np.arange(samples) + 0.5)))
+    return read
+
+
+def mgs_magnetic(dataset, body):
+    """The Mars Global Surveyor map of the crustal magnetic field (Connerney et al. 2005) in nT: after a header, one line per degree bin with the change of the radial field along the orbit, the radius it was measured at, latitude and east longitude from 0.5 to 359.5. A bin without measurements holds exactly 0."""
+    lines = [line.split() for line in dataset.on_disk()[0].read_text().splitlines()]
+    table = pd.DataFrame([line for line in lines if len(line) == 4 and "=" not in line], columns=["value", "radius", "lat", "lon"]).astype(float)
+    bins = table.pivot(index="lat", columns="lon", values="value").sort_index(ascending=False)
+    return Field(lat=bins.index.to_numpy(), lon=body.coordinates.east_lon(bins.columns.to_numpy()), values={"": bins.where(bins != 0).to_numpy()})
+
+
 # ----------------------------------------------------------------------------- outlines
 
 def polygons(file="*.shp", layer="", where=None, pixels=7200, whole=False):
@@ -483,10 +539,19 @@ def mars_cave_candidates(dataset, body):
     return caves.assign(lon=body.coordinates.east_lon(caves.lon))
 
 
-def vector_points(file="*.shp", every=0.0):
-    """Reader for the positions in a vector file in degrees: its points, or for lines the points along them, no further apart than every degrees (lines drawn with long straight pieces would otherwise look further away than they are)."""
+def vector_points(file="*.shp", every=0.0, where=None):
+    """Reader for the positions in a vector file in degrees: its points, or for lines the points along them, no further apart than every degrees (lines drawn with long straight pieces would otherwise look further away than they are). where = (field, pattern) keeps only the features whose field matches the pattern (a regular expression, ignoring case), such as the named features of one kind."""
     def read(dataset, body):
-        shapes = pyogrio.read_dataframe(next(iter(sorted(dataset.path.rglob(file)))), columns=[]).geometry
+        features = pyogrio.read_dataframe(next(iter(sorted(dataset.path.rglob(file)))), columns=[where[0]] if where else [])
+        shapes = features.geometry[features[where[0]].astype(str).str.contains(where[1], case=False, regex=True)] if where else features.geometry
         places = shapely.get_coordinates(shapes.segmentize(every).values if every else shapes.values)
         return pd.DataFrame({"lat": places[:, 1], "lon": body.coordinates.east_lon(places[:, 0])})
+    return read
+
+
+def table_points(file="*.csv", lon=0, lat=1):
+    """Reader for positions in a plain table: the columns lon and lat in degrees, by number in a table without a header row, by name in one with."""
+    def read(dataset, body):
+        table = pd.read_csv(next(iter(sorted(dataset.path.rglob(file)))), header=0 if isinstance(lon, str) else None, usecols=[lon, lat]).dropna()
+        return pd.DataFrame({"lat": table[lat].astype(float), "lon": body.coordinates.east_lon(table[lon].astype(float))})
     return read

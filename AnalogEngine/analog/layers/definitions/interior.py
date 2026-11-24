@@ -1,9 +1,12 @@
 """Crust and interior: what lies under the surface, measured by gravity, seismology and magnetism. The nearest thing every body has to continents and ocean floors is a thick and a thin crust: Earth's continents and oceans, the Moon's highlands and maria, Mars's southern highlands and northern lowlands."""
 from ..layer import Layer, Function, Source
-from ..readers import crust1_thickness, netcdf_grid, raster
+from ..readers import crust1_thickness, netcdf_grid, raster, pds3_map, mgs_magnetic
 
 
 CRUST = Function(id="crust_thickness", name="Crust thickness", unit="km", values="field", sources=[Source(dataset="earth_crust", read=crust1_thickness), Source(dataset="moon_crust", read=netcdf_grid()), Source(dataset="mars_crust", read=netcdf_grid())])       # Earth from seismology (1 degree, with ice and sediments, without water); the Moon and Mars from gravity and topography, around a mean thickness their authors chose
-MAGNETIC = Function(id="magnetic_anomaly", name="Magnetic anomaly of the crust", unit="nT", values="field", sources=[Source(dataset="earth_magnetic", read=raster(crs="EPSG:4326"))])        # at 4 km altitude; the file gives its corner and pixel size in degrees but names no projection
+DENSITY = Function(id="crust_density", name="Density of the crust", unit="kg/m3", values="field", sources=[Source(dataset="mars_crust_density", read=netcdf_grid())])
+BOUGUER = Function(id="gravity_bouguer", name="Bouguer gravity anomaly", unit="mGal", values="field", sources=[Source(dataset="earth_gravity", read=netcdf_grid(file="Bouguer")), Source(dataset="moon_gravity", read=raster("*boug*.tif")), Source(dataset="mars_gravity", read=pds3_map("*bouguer*.lbl"))])       # gravity with the pull of the terrain taken out: what is left comes from under the surface
+FREE_AIR = Function(id="gravity_free_air", name="Free-air gravity anomaly", unit="mGal", values="field", sources=[Source(dataset="earth_gravity", read=netcdf_grid(file="Freeair")), Source(dataset="moon_gravity", read=raster("*dist*.tif")), Source(dataset="mars_gravity", read=pds3_map("*anom*.lbl"))])       # the Moon map is the gravity disturbance, the same idea worked out slightly differently
+MAGNETIC = Function(id="magnetic_anomaly", name="Magnetic anomaly of the crust", unit="nT", values="field", sources=[Source(dataset="earth_magnetic", read=raster(crs="EPSG:4326")), Source(dataset="moon_magnetic", read=pds3_map(band=3)), Source(dataset="mars_magnetic", read=mgs_magnetic)])        # each map is its own quantity at its own height (Earth: total field at 4 km; the Moon: total field, the fourth of nine bands; Mars: change of the radial field at 400 km), so compare ranks within a body, not the numbers
 
-INTERIOR = Layer(id="interior", name="Crust and interior", about="Crust thickness and the magnetism of the crust", functions=[CRUST, MAGNETIC])
+INTERIOR = Layer(id="interior", name="Crust and interior", about="Crust thickness and density, gravity anomalies and the magnetism of the crust", functions=[CRUST, DENSITY, BOUGUER, FREE_AIR, MAGNETIC])

@@ -26,7 +26,8 @@ Output: labels per cell, e.g. `cave: moon`, plus a quality score for ranking.
   (`AnalogApp/public/data/`) are git-ignored. `data/processed/layers/` holds the measurements and is slow to rebuild
   (Earth's terrain about 40 minutes, from the full ETOPO download): never clean it away.
 - The hackathon notebooks, their export scripts and their outputs were removed on 2026-11-21 (git history, last in
-  commit 2b51c08). `docs/` and the notes in `settings/` and `data/sites.csv` that mention notebooks refer to them.
+  commit 2b51c08). `docs/` (except `DATA_SCAN.md`) and the notes in `settings/` and `data/sites.csv` that mention
+  notebooks refer to them.
 - Kinds of thing: code (how), data (facts), settings (which choices: thresholds, on/off, features, weights, targets),
   results (what came out, saved with the settings that made it). Settings are TOML (comments for the why and the source,
   one line per entry). The app edits experiments and factors and they stay TOML (decided 2026-11-22): `files.write_settings`
@@ -85,38 +86,59 @@ Output: labels per cell, e.g. `cave: moon`, plus a quality score for ranking.
   `FIELD_STATS` mean/min/max/p10/p50/p90, `POINT_STATS` distance/count), `readers.py` (file formats → `Field` / `Dem` /
   `Raster` / point table, positions in the body's standard coordinates; files from `dataset.on_disk()`), `methods.py` (values →
   per-cell statistics; knows grids, not files), `table.py` (reading tables by meaning). A `Source` with `read=None` is
-  known but has no reader yet. Default source = first downloaded one with a reader.
+  known but has no reader yet. Default source = first downloaded one with a reader. A result kept from a removed
+  download is used only while none of the function's sources is downloaded, and `--source` cannot pick it (it names
+  downloads).
 - Reader status (2026-11-22). Checked on real downloads: `volcanoes`, `earth_craters`, `moon_craters`, `moon_pits`,
   `mars_craters`, `mars_caves`, `modis_lst`, `moon_temperature`, `mars_climate` (temperature, wind, dust), and, downloaded
   whole because they are small: `airports`, `roads`, `soil_sand`, `population`, `worldclim_srad`, `earth_crust`,
-  `earth_minerals`, `mars_albedo`, `mars_composition`, `mars_crust`, `moon_composition`, `moon_shadow`. Written from a
-  look into the remote file (header, label, zip listing or attribute table, a few hundred kB) and tested on made-up
-  files in that layout: `travel_time`, `permafrost`, `permafrost_temperature`, `moon_rocks`, `moon_reflectance`,
-  `moon_thermal_inertia`, `moon_geology`, `mars_geology`, `mars_dust`, `earth_magnetic`, `moon_crust`, `worldclim_wind`,
-  `vapr`. Not seen at all, so least certain: `night_lights` (smallest tile is 65 MB), `protected_areas` (layer names),
-  `modis_albedo`, `modis_aerosol`, and the older `moon_lola_118m`, `mars_mola_hrsc`, `mars_emars`, `mars_emars_all`.
-  No reader: `glim` (its address returns an error, so its legend has not been seen), `moon_neutrons`, `mars_dunes_full`.
-  Not what they were listed as: `mars_thermal_inertia` is a coloured picture of the map, `mars_dunes` is spreadsheets of
-  the minerals of 109 dune fields, and `mars_map_pictures` are pictures: none of the three can give values.
+  `earth_minerals`, `earth_faults`, `mars_albedo`, `mars_composition`, `mars_crust`, `mars_crust_density`,
+  `mars_magnetic`, `mars_names`, `mars_hydrated_sites`, `mars_thermal_inertia`, `mars_mcs`, `mars_dust_storms`,
+  `moon_composition`, `moon_shadow`, `moon_minerals`, `moon_albedo`, `moon_ice_favorability`, `moon_magnetic`,
+  `moon_names`, `moon_mare`, `moon_wrinkle_ridges`, `moon_lobate_scarps`. Written from a look into the remote file
+  (header, label, zip listing or attribute table, a few hundred kB) and tested on made-up files in that layout:
+  `travel_time`, `permafrost`, `permafrost_temperature`, `moon_rocks`, `moon_reflectance`, `moon_thermal_inertia`,
+  `moon_geology`, `mars_geology`, `mars_dust`, `earth_magnetic`, `moon_crust`, `worldclim_wind`, `vapr`,
+  `moon_lola_118m`, `mars_mola_hrsc`, `mars_minerals`, `earth_gravity`, `moon_gravity`, `mars_gravity`,
+  `moon_illumination`, `earth_silica`, `earth_regolith`, `mars_thermal_inertia_20ppd`, and `mars_thermal_inertia_1km`
+  on one real sheet. Layout seen but no values: `night_lights` (fill and scale come from the file), `protected_areas`
+  (layer names), `modis_albedo`, `modis_aerosol` (layer names; fill and scale are the product guides' values). Not
+  looked into: `mars_emars`, `mars_emars_all`. No reader: `glim` (the handle server behind its file times out, so its
+  legend has not been seen), `moon_neutrons`, `mars_dunes_full`. Cannot give values: `mars_thermal_inertia_picture` (a
+  coloured picture of the map), `mars_dunes` (spreadsheets of the minerals of 109 dune fields), `mars_map_pictures`.
 - General readers carry most sources, with the choices as arguments in the layer definition: `raster(file, nodata, scale,
   offset, crs)` (a GeoTIFF of any size and projection, read a strip at a time as a `Raster`; one on a non-cylindrical
   projection, or several, are put on one lat/lon grid of nearest pixels first), `polygons(file, layer, where, whole)`
   (share of the ground inside outlines, drawn in the file's own projection; `where=(field, pattern)` picks outlines by
-  an attribute, which is how geologic units are chosen), `vector_points(file, every)`, `netcdf_grid(variable, scale)`,
-  `fits_map(north, south)` (FITS without astropy: the file's own scale, zero and blank), `modis_cmg`, `worldclim_monthly`.
-  `methods.raster_stats` turns a `Raster` into statistics a row of cells at a time.
+  an attribute, which is how geologic units are chosen), `vector_points(file, every, where)` (lines become points
+  `every` degrees along them; `where` picks features the same way: named features of one kind, faults of one kind of
+  slip), `table_points(file, lon, lat)`, `netcdf_grid(variable, scale, file)`, `pds3_map(file, band, nodata)` (a PDS3
+  image read from its label alone: size, number type, scale, offset, missing value and edges), `text_grid(file, nodata,
+  offset, mean=, max=, min=)` (maps written as plain numbers), `fits_map(north, south)` (FITS without astropy: the
+  file's own scale, zero and blank), `modis_cmg`, `worldclim_monthly`. `methods.raster_stats` turns a `Raster` into
+  statistics a row of cells at a time.
 - Layers and their functions (2026-11-22): terrain (elevation, slope, roughness), temperature (air, surface, ground),
-  water (precipitation, vapour, permafrost, hydrogen), wind (speed), light (sunlight, albedo, scattering_albedo, dust,
-  permanent_shadow), surface (sand, rocks, thermal_inertia, regolith_h, dunes), composition (iron, silicon, potassium,
-  thorium, titanium, magnesium, aluminium, calcium, chlorine for the Moon and Mars from gamma rays; eleven minerals for
-  Earth's dry land from EMIT), geology (volcanic, impact, highland, plains from the Moon and Mars geologic maps by the
-  maps' own unit names; evaporite), interior (crust_thickness for all three bodies, magnetic_anomaly for Earth),
-  land_cover, points, access (city_time, town_time, port_time, population, night_lights, roads, airports, protected:
-  Earth only, about whether a campaign can go somewhere, not about likeness). A function id must not be the start of
-  another in its layer (`travel_time` and `travel_time_town` would be mixed up in column names).
-- Looked for and not added: gravity (the Moon has GeoTIFFs at PDS, Mars and Earth would need spherical harmonics
-  expanded), magnetic maps of the Moon and Mars, Kaguya mineral maps of the Moon (41 GB), Mars buried ice (SWIM), Mars
-  thermal inertia as numbers, low sun angle (needs no download but does not fit the source standard).
+  water (precipitation, vapour, permafrost, hydrogen, ice_favorability), wind (speed), light (sunlight, albedo,
+  laser_albedo, scattering_albedo, illumination, dust, storms, permanent_shadow), surface (sand, rocks, thermal_inertia,
+  regolith_h, regolith_thickness, dunes), composition (iron, silicon, potassium, thorium, titanium, magnesium,
+  aluminium, calcium, chlorine: the Moon and Mars from gamma rays, iron also from Kaguya, silicon for Earth from
+  ECOSTRESS silica; the Moon's minerals from Kaguya: olivine, clinopyroxene, orthopyroxene, plagioclase, maturity,
+  nanophase_iron; Mars from OMEGA: spectral_pyroxene, spectral_olivine, spectral_ferric, spectral_nanophase_ferric,
+  band depths that rise with the amount but are not amounts; eleven minerals of Earth's dry land from EMIT), geology
+  (volcanic, impact, highland, plains from the Moon and Mars geologic maps by the maps' own unit names, volcanic also
+  from the LROC mare outlines; evaporite), interior (crust_thickness, crust_density, gravity_bouguer, gravity_free_air,
+  magnetic_anomaly; thickness, gravity and magnetism exist for all three bodies, but the magnetic maps are different
+  quantities at different heights, so ranks within a body compare, the numbers do not), land_cover, points (volcanoes,
+  basaltic_volcanoes, craters, pits, caves; ridges, scarps, troughs: folds and faults, Earth's active faults matched to
+  the lunar and martian kinds by their kind of slip in the definition; valleys, mountains, crater_chains from the IAU
+  named features, where absence means little; hydrated_minerals), access (city_time, town_time, port_time, population,
+  night_lights, roads, airports, protected: Earth only, about whether a campaign can go somewhere, not about likeness).
+  A function id must not be the start of another in its layer (`travel_time` and `travel_time_town` would be mixed up
+  in column names).
+- What else exists (2026-11-22 scan, with addresses, sizes and how far each was checked): `docs/DATA_SCAN.md`. Not
+  added on purpose: Mars buried ice (SWIM, not public as a grid), magnetic field models given only as spherical
+  harmonics (they would need expanding onto a grid), low sun angle (needs no download but does not fit the source
+  standard), archives that need an account (China CLPDS, ISRO PRADAN, KARI KPDS, Emirates Mars Mission).
 - No scientific choices baked in: tables keep every cell (land is `land_cover_land_mean`), percentile ranks and
   thresholds (polar, gap fills) belong to whoever uses the table, against a reference set they choose.
 
