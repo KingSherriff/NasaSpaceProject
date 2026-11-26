@@ -2,8 +2,8 @@
 
 Analog, NASA Space Apps 2026 (Edmonton). This page has the formula behind every layer we compute now,
 with a short note on why we chose it. Code references point to the current implementation:
-the `AnalogEngine/analog_engine/` package (`base_table.py`, `terrain.py`, `filters.py`, `planets.py`,
-`likeness.py`, `scoring/`).
+the `AnalogEngine/analog_engine/` package (`terrain.py`, `filters.py`, `planets.py`, `likeness.py`,
+`scoring/`) and the layer recipe `AnalogEngine/recipes/default.yaml`.
 
 Equations use GitHub's verbatim math syntax (inline `` $`…`$ ``, display ` ```math ` blocks), so Markdown
 does not eat backslashes such as `\\`, `\,` or `\_`.

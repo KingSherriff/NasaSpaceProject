@@ -23,6 +23,9 @@ dependencies:
   - dask
   - earthaccess
   - requests
+  - pydantic>=2     # recipe models + JSON Schema for the frontend panel
+  - pyyaml          # recipe files
+  - pytest
   - jupyterlab
   - matplotlib
   - folium

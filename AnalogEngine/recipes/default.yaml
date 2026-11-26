@@ -1,0 +1,117 @@
+# The default dataset: the Earth base table ('Cells filtering').
+# Format: analog_engine/recipe/models.py   Check: python -m analog_engine check
+# Moon / Mars targets and the filters / likeness / scoring stages move in here in later phases.
+
+version: 1
+name: default
+description: Earth base table on the 0.5° grid, for Moon / Mars analog scoring.
+
+sources:   # data/raw/<name>/ is each source's folder
+  worldclim:
+    type: http
+    url: https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip
+    unzip: true
+  modis_lc:
+    type: earthaccess
+    short_name: MCD12C1
+    version: "061"
+    temporal: ["2022-01-01", "2022-12-31"]
+  gedi:
+    type: earthaccess
+    concept_id: C3043630107-ORNL_CLOUD
+    granule_pattern: '_agbd-.*20190417_20230316.*12000m\.tif$'
+    prefer: _vf_
+  etopo:
+    type: http_listing
+    url: https://www.ngdc.noaa.gov/mgg/global/relief/ETOPO2022/data/15s/15s_surface_elev_gtif/
+    pattern: 'ETOPO_2022[^"<>]*\.tif'
+
+targets:
+  earth:
+    description: Earth land cells.
+    radius_km: 6371
+    cell_deg: 0.5
+    mask: worldclim_bio1   # land = cells where WorldClim has a value
+    layers:
+      # --- WorldClim 2.1 bioclim, 10'
+      - name: worldclim_bio1
+        description: BIO1 annual mean temperature (°C); defines which cells are land.
+        source: worldclim
+        cite: https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip
+        transform: {type: raster, file: wc2.1_10m_bio_1.tif, columns: {temp: 1}}
+        percentiles: true
+      - name: worldclim_bio6
+        description: BIO6 min temperature of the coldest month (°C).
+        source: worldclim
+        cite: https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip
+        transform: {type: raster, file: wc2.1_10m_bio_6.tif, columns: {temp_min: 1}}
+        percentiles: true
+      - name: worldclim_bio7
+        description: BIO7 annual temperature range (°C).
+        source: worldclim
+        cite: https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip
+        transform: {type: raster, file: wc2.1_10m_bio_7.tif, columns: {temp_range: 1}}
+        percentiles: true
+      - name: worldclim_bio12
+        description: BIO12 annual precipitation (mm).
+        source: worldclim
+        cite: https://geodata.ucdavis.edu/climate/worldclim/2_1/base/wc2.1_10m_bio.zip
+        transform: {type: raster, file: wc2.1_10m_bio_12.tif, columns: {precip: 1}}
+        percentiles: true
+
+      # --- MODIS MCD12C1 v061 (2022) IGBP percent cover; band = IGBP class + 1
+      - name: modis_lc
+        source: modis_lc
+        cite: https://doi.org/10.5067/MODIS/MCD12C1.061
+        optional: true
+        transform:
+          type: raster
+          file: MCD12C1*.hdf
+          pick: last
+          subdataset: Land_Cover_Type_1_Percent
+          nodata: 255
+          columns:
+            water_pct: 1
+            forest_pct: [2, 3, 4, 5, 6]
+            urban_pct: 14
+            snow_pct: 16
+            barren_pct: 17
+      - name: barren
+        description: Barren share 0..1.
+        optional: true
+        transform: {type: derived, columns: {barren: "barren_pct.fillna(0) / 100"}}
+
+      # --- GEDI gridded biomass (ORNL DAAC 2339), 12 km. Covers 52°N-52°S only: feature, not a filter.
+      - name: gedi_agbd
+        source: gedi
+        cite: https://doi.org/10.3334/ORNLDAAC/2339
+        optional: true
+        transform: {type: raster, file: "*agbd*20230316*12000m.tif", columns: {biomass: 1}}
+      - name: biomass_gapfill
+        description: Outside GEDI coverage, mostly barren or ice cells (barren + snow > 80 %) get biomass 0.
+        optional: true
+        overwrite: true
+        percentiles: true
+        transform:
+          type: derived
+          columns:
+            biomass: "biomass.mask(biomass.isna() & (barren_pct.fillna(0) + snow_pct.fillna(0) > 80), 0.0)"
+
+      # --- ETOPO 2022 15" terrain
+      - name: etopo2022
+        source: etopo
+        cite: https://www.ngdc.noaa.gov/products/etopo-global-relief-model
+        optional: true
+        transform: {type: terrain, files: ETOPO_2022_v1_15s_*_surface.tif}
+      - name: elevation
+        description: Coastal cells average in sea floor, so clip at the lowest real land (Dead Sea shore, ~-430 m).
+        optional: true
+        transform:
+          type: derived
+          columns:
+            elevation: "elev_mean.clip(lower=-430)"
+            elev_p: "elevation.rank(pct=True)"
+
+      - name: polar
+        description: Above 75° the cells are wedge-shaped, lower confidence.
+        transform: {type: derived, columns: {polar: "lat.abs() > 75"}}

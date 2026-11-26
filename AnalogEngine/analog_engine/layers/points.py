@@ -22,13 +22,14 @@ def unit_vectors(lat: npt.ArrayLike, lon: npt.ArrayLike) -> FloatArray:
 
 
 def nearest_km(
-    lat: npt.ArrayLike, lon: npt.ArrayLike, pts_lat: npt.ArrayLike, pts_lon: npt.ArrayLike
+    lat: npt.ArrayLike, lon: npt.ArrayLike, pts_lat: npt.ArrayLike, pts_lon: npt.ArrayLike,
+    radius_km: float = R_EARTH_KM,
 ) -> FloatArray:
-    """Great-circle distance (km) from each (lat, lon) to the nearest of the points."""
+    """Great-circle distance (km, on a sphere of radius_km) from each (lat, lon) to the nearest point."""
     tree = KDTree(unit_vectors(pts_lat, pts_lon))
     chord, _ = tree.query(unit_vectors(lat, lon), k=1)
     chord_a = np.asarray(chord, dtype=np.float64)
-    return 2 * R_EARTH_KM * np.arcsin(np.clip(chord_a / 2, 0, 1))
+    return 2 * radius_km * np.arcsin(np.clip(chord_a / 2, 0, 1))
 
 
 def proximity_ramp(dist_km: FloatArray, full: float, zero: float) -> FloatArray:
@@ -74,7 +75,7 @@ class PointDistanceLayer(Layer):
         ok = ~(np.isnan(lat) | np.isnan(lon))
         if not ok.any():
             raise ValueError(f"{self.name}: no points with coordinates")
-        dist = nearest_km(cells["lat"], cells["lon"], lat[ok], lon[ok])
+        dist = nearest_km(cells["lat"], cells["lon"], lat[ok], lon[ok], grid.radius_km)
         return {
             f"dist_{self.column}_km": dist,
             f"{self.column}_prox": proximity_ramp(dist, *self.ramp_km),

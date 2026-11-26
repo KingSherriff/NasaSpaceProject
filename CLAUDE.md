@@ -19,9 +19,21 @@ Output: labels per cell, e.g. `cave: moon`, plus a quality score for ranking.
 - Layout: `AnalogEngine/` = data pipeline (`analog_engine/` package, `notebooks/Explore.ipynb` (plain ipynb,
   no jupytext pairing), `data/`, `public/data/` exports);
   `AnalogApp/` = the frontend (Vite + React + MapLibre, Globe/Flat projection toggle).
-- Run: `cd AnalogEngine && python -m analog_engine [download planets base score frontend | validate]`.
-  All pipeline code lives in the package; notebooks only call it.
+- Run: `cd AnalogEngine && python -m analog_engine [--recipe FILE] [download planets base score frontend | validate | check | layers | schema]`.
+  All pipeline code lives in the package; notebooks only call it. Tests: `python -m pytest` (from `AnalogEngine/`).
 - Raw data: `AnalogEngine/data/raw/<source>/`, processed: `AnalogEngine/data/processed/`. Both git-ignored.
+  `ANALOG_DATA=/path/to/data` moves both (e.g. to share one `data/raw` between git worktrees).
+
+## Recipes (what goes into the data)
+- `AnalogEngine/recipes/default.yaml` declares the targets (cell size per target) and their layers;
+  each layer = **source** (folder `data/raw/<source>/`, how to fetch it) + **transform** (built-in
+  `raster` / `terrain` / `derived` / `points_distance`, or a user `script` from `AnalogEngine/transforms/`).
+  Format = pydantic models in `analog_engine/recipe/models.py` (also the JSON Schema for the frontend panel).
+- Recipes may come from a browser: expressions go through `recipe/expr.py` (ast whitelist, never `eval`),
+  scripts are picked by name from the server folder, never uploaded.
+- `python -m analog_engine check` validates columns / scripts / expressions without computing anything.
+- Migration status: Earth layers come from the recipe (phase 1). Downloads (`downloads.py`), Moon/Mars
+  (`planets.py`), filters, likeness and scoring are still Python; they move into the recipe next.
 - NASA Earthdata login via `earthaccess.login(persist=True)` (~/.netrc).
 
 ## Grid and cell IDs
@@ -33,7 +45,7 @@ Output: labels per cell, e.g. `cave: moon`, plus a quality score for ranking.
 ## Pipeline
 Steps in `analog_engine/pipeline.py`: `download` → `planets` (Moon/Mars DEM terrain, `planets.py`) →
 `base` → `score` → `frontend` (`frontend.py`, contract-checked `frontend_cells.json`).
-1. **`base`** (`base_table.py` layers via `engine.py`, then `filters.py`, `likeness.py`) → `data/processed/cells.parquet` (one row per land cell; never filtered in place).
+1. **`base`** (Earth layers from the recipe via `recipe/build.py` + `engine.py`, then `filters.py`, `likeness.py`) → `data/processed/cells.parquet` (one row per land cell; never filtered in place).
    - WorldClim 2.1 10′ bioclim: `temp` (BIO1 annual mean °C), `temp_min` (BIO6), `temp_range` (BIO7),
      `precip` (BIO12); each also as Earth percentile `*_p` (rank pct, 0–1).
    - MODIS MCD12C1 v061 (2022) IGBP percent cover: `water_pct` (class 0), `forest_pct` (1–5),
@@ -72,7 +84,9 @@ Humidity: WorldClim `vapr`. Researchers fill the target profile tables (percenti
 Moon/Mars value, source).
 
 ## Conventions
-- Each new layer: download step that skips existing files → regrid to 0.5° → column(s) + `*_p`.
+- Each new layer: an entry in the recipe (source + transform + `cite`), not new Python; a custom
+  transform goes in `AnalogEngine/transforms/<name>.py` (contract in `analog_engine/layers/script.py`).
+  Downloads skip existing files; the engine regrids to the target grid and adds `*_p` when asked.
 - Prefer NASA data where possible (judging criterion) and keep a source URL for every layer.
 - Frontend later gets a slim columnar `cells.json` export (arrays per column, same index = same cell),
   not the parquet.

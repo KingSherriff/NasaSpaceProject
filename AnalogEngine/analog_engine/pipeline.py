@@ -2,7 +2,7 @@
 
     download   raw data for every step                       -> data/raw/...
     planets    Moon / Mars terrain tables + reference sites   -> {moon,mars}_cells.parquet, planet_sites.parquet
-    base       Earth base table + filters + likeness          -> cells.parquet, site_matches.parquet
+    base       Earth table from the recipe + filters + likeness -> cells.parquet, site_matches.parquet
     score      application scoring                            -> cells_scored.parquet
     frontend   frontend_cells.json (contract-checked)         -> public/data/frontend_cells.json
 """
@@ -15,10 +15,10 @@ from pathlib import Path
 import pandas as pd
 
 from . import downloads, export, filters, likeness, planets, scoring, validation
-from .base_table import build_base_engine
-from .config import ETOPO_KIND, FRONT, PROCESSED, RAW, ensure_dirs
+from .config import DEFAULT_RECIPE, ETOPO_KIND, FRONT, PROCESSED, RAW, ensure_dirs
 from .frontend import build as build_frontend
 from .frontend import write as write_frontend
+from .recipe import build_engine, load_recipe
 
 STEPS: tuple[str, ...] = ("download", "planets", "base", "score", "frontend")
 
@@ -39,9 +39,10 @@ def run_planets(raw: Path = RAW, out: Path = PROCESSED, front: Path = FRONT,
     return tables, sites
 
 
-def run_base(raw: Path = RAW, out: Path = PROCESSED, front: Path = FRONT) -> pd.DataFrame:
-    """Base table -> filters -> Moon/Mars likeness (needs the planets step) -> cells.parquet."""
-    engine = build_base_engine(raw)
+def run_base(raw: Path = RAW, out: Path = PROCESSED, front: Path = FRONT,
+             recipe: str | Path = DEFAULT_RECIPE) -> pd.DataFrame:
+    """Earth table from the recipe -> filters -> Moon/Mars likeness (needs the planets step) -> cells.parquet."""
+    engine = build_engine(load_recipe(recipe), "earth", raw=raw)
     cells = engine.compile()
     filters.apply_filters(cells)
     print(filters.funnel(cells).to_string(index=False))
@@ -55,7 +56,7 @@ def run_base(raw: Path = RAW, out: Path = PROCESSED, front: Path = FRONT) -> pd.
     )
     likeness.report(lk)
     cells = likeness.merge_into(cells, lk)
-    cells.attrs["sources"] = engine.source_records()
+    cells.attrs.update(sources=engine.source_records(), target=engine.target, grid=engine.grid.meta())
 
     lk.matches.to_parquet(out / "site_matches.parquet", index=False)
     for body in likeness.BODIES:
@@ -84,7 +85,7 @@ def run_frontend(out: Path = PROCESSED, front: Path = FRONT) -> Path:
                           front / "frontend_cells.json")
 
 
-def run(steps: Iterable[str] = STEPS) -> None:
+def run(steps: Iterable[str] = STEPS, recipe: str | Path = DEFAULT_RECIPE) -> None:
     ensure_dirs()
     steps = list(steps)
     unknown = [s for s in steps if s not in STEPS]
@@ -94,5 +95,8 @@ def run(steps: Iterable[str] = STEPS) -> None:
         if step not in steps:
             continue
         print(f"\n===== {step} =====")
-        {"download": download, "planets": run_planets, "base": run_base,
+        if step == "base":
+            run_base(recipe=recipe)
+            continue
+        {"download": download, "planets": run_planets,
          "score": run_score, "frontend": run_frontend}[step]()

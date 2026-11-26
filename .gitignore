@@ -1,4 +1,5 @@
-AnalogEngine/data/raw/
+AnalogEngine/data/raw
+.claude/worktrees/
 AnalogEngine/data/processed/*
 !AnalogEngine/data/processed/moon_cells.parquet
 !AnalogEngine/data/processed/mars_cells.parquet

@@ -9,20 +9,26 @@ import rioxarray  # noqa: F401  (registers the .rio accessor)
 import xarray as xr
 from rasterio.enums import Resampling
 
-from .common import FloatArray, IntArray
+from .common import R_EARTH_KM, FloatArray, IntArray
 
 
 class Grid:
-    """Global EPSG:4326 grid, cell centres at cell_size / 2 offsets, row 0 = north, col 0 = lon -180."""
+    """Global lat/lon grid, cell centres at cell_size / 2 offsets, row 0 = north, col 0 = lon -180.
+
+    radius_km is the body's sphere (distances, cell sizes in km); the grid itself is in degrees, so
+    the same class serves Earth, Moon and Mars. Rasters are regridded as EPSG:4326-style lat/lon.
+    """
 
     cell_size: float
+    radius_km: float
     ncols: int
     nrows: int
     lats: FloatArray
     lons: FloatArray
 
-    def __init__(self, cell_size: float = 0.5) -> None:
+    def __init__(self, cell_size: float = 0.5, radius_km: float = R_EARTH_KM) -> None:
         self.cell_size = cell_size
+        self.radius_km = radius_km
         self.ncols = round(360 / cell_size)
         self.nrows = round(180 / cell_size)
         self.lats = 90 - cell_size * (np.arange(self.nrows, dtype=np.float64) + 0.5)
@@ -31,6 +37,15 @@ class Grid:
     @property
     def size(self) -> int:
         return self.nrows * self.ncols
+
+    @property
+    def cell_km(self) -> float:
+        """North-south size of a cell in km (east-west shrinks with cos(lat))."""
+        return float(self.cell_size * np.pi * self.radius_km / 180)
+
+    def meta(self) -> dict[str, float | int | str]:
+        return {"res_deg": self.cell_size, "ncols": self.ncols, "nrows": self.nrows,
+                "radius_km": self.radius_km, "cell_id": "row * ncols + col, row 0 = north, col 0 = lon -180"}
 
     def cell_id(self, lat: npt.ArrayLike, lon: npt.ArrayLike) -> IntArray:
         lat_a = np.asarray(lat, dtype=np.float64)

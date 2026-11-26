@@ -33,6 +33,7 @@ class LayerOptions(TypedDict):
 
 
 class SourceRecord(TypedDict):
+    target: str
     layer: str
     type: str
     source: str

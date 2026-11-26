@@ -1,4 +1,7 @@
-"""AnalogEngine: runs the land layer, masks to land cells, then the other layers in order."""
+"""AnalogEngine: runs the mask layer, keeps the cells it defines, then the other layers in order.
+
+Usually built from a recipe (recipe.build_engine); can also be put together by hand from Layers.
+"""
 
 from __future__ import annotations
 
@@ -13,26 +16,37 @@ from .layers.base import Layer
 
 
 class AnalogEngine:
-    """Runs the land layer, masks to land cells, then runs the other layers in order."""
+    """Runs the mask layer, keeps the cells it defines, then runs the other layers in order.
+
+    mask    layer whose columns decide which cells exist (all defined = kept), e.g. land on Earth.
+            None = every cell of the grid.
+    grid    the target's grid (default: Earth 0.5°)
+    target  name used in logs and in the sources table
+    """
 
     grid: Grid
-    cell_size: float
-    ncols: int
-    land: Layer
+    target: str
+    mask: Layer | None
     layers: list[Layer]
     cells: pd.DataFrame | None
 
-    def __init__(self, land: Layer, cell_size: float = 0.5) -> None:
-        self.grid = Grid(cell_size)
-        self.cell_size = cell_size
-        self.ncols = self.grid.ncols
-        self.land = land
+    def __init__(self, mask: Layer | None = None, grid: Grid | None = None, target: str = "earth") -> None:
+        self.grid = grid or Grid()
+        self.target = target
+        self.mask = mask
         self.layers = []
         self.cells = None
 
+    @property
+    def cell_size(self) -> float:
+        return self.grid.cell_size
+
+    def _all(self) -> list[Layer]:
+        return [*([self.mask] if self.mask else []), *self.layers]
+
     # ------------------------------------------------------------------ registry
     def addLayer(self, layer: Layer) -> AnalogEngine:
-        if any(l.name == layer.name for l in [self.land, *self.layers]):
+        if any(l.name == layer.name for l in self._all()):
             raise ValueError(f"a layer named {layer.name!r} is already registered")
         self.layers.append(layer)
         return self
@@ -44,8 +58,8 @@ class AnalogEngine:
 
     def source_records(self) -> list[SourceRecord]:
         return [
-            {"layer": l.name, "type": type(l).__name__, "source": l.source}
-            for l in [self.land, *self.layers]
+            {"target": self.target, "layer": l.name, "type": type(l).__name__, "source": l.source}
+            for l in self._all()
         ]
 
     def sources(self) -> pd.DataFrame:
@@ -54,26 +68,32 @@ class AnalogEngine:
 
     # ------------------------------------------------------------------ build
     def compile(self) -> pd.DataFrame:
-        """Build the master table: one row per land cell, one column per layer output."""
-        cells = self._land_cells()
+        """Build the master table: one row per kept cell, one column per layer output."""
+        cells = self._mask_cells()
         for layer in self.layers:
             _ = self._apply(layer, cells)
         cells.attrs["sources"] = self.source_records()
+        cells.attrs["target"] = self.target
+        cells.attrs["grid"] = self.grid.meta()
         self.cells = cells
         return cells
 
-    def _land_cells(self) -> pd.DataFrame:
-        """Land layer on the full grid; cells where all its columns are defined. Percentiles after masking."""
+    def _mask_cells(self) -> pd.DataFrame:
+        """Mask layer on the full grid; cells where all its columns are defined. Percentiles after masking."""
         full = self.grid.frame()
-        values = self.land.compute(self.grid, full)
-        land: BoolArray = np.logical_and.reduce(
+        if self.mask is None:
+            print(f"{self.target}: all {self.grid.size:,} cells ({self.grid.cell_size:g}°)")
+            return full
+        values = self.mask.compute(self.grid, full)
+        keep: BoolArray = np.logical_and.reduce(
             [~np.isnan(np.asarray(v, dtype=np.float64)) for v in values.values()]
         )
-        cells = pd.DataFrame(full.loc[land]).reset_index(drop=True)
+        cells = pd.DataFrame(full.loc[keep]).reset_index(drop=True)
         for col, v in values.items():
-            cells[col] = np.asarray(v)[land]
-        _add_percentiles(self.land, cells, values)
-        print(f"Land cells ({self.land.name}): {len(cells):,} of {self.grid.size:,}")
+            cells[col] = np.asarray(v)[keep]
+        _add_percentiles(self.mask, cells, values)
+        print(f"{self.target}: {len(cells):,} of {self.grid.size:,} cells kept by {self.mask.name} "
+              f"({self.grid.cell_size:g}°)")
         return cells
 
     def _apply(self, layer: Layer, cells: pd.DataFrame) -> list[str]:
